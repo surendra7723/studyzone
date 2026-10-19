@@ -160,6 +160,61 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 Volumes persist PostgreSQL and Redis data, and the app exposes health checks for the web and worker services.
 
+## Database: Supabase PostgreSQL
+
+This project uses **Supabase PostgreSQL** instead of Render's managed database. Supabase provides a more sustainable free tier with no 90-day expiration.
+
+### Why Supabase?
+
+| Feature | Render Free Tier | Supabase Free Tier |
+|---------|-----------------|-------------------|
+| Storage | 1 GB | 500 MB |
+| Expiration | **90 days** | **No expiration** |
+| Connection Pooling | No | Yes (Supavisor) |
+| Backups | Manual | Automatic |
+| Dashboard | Basic | Advanced + SQL Editor |
+| SSL | Yes | Yes |
+
+### Setup
+
+1. **Create Supabase project**: Go to [supabase.com](https://supabase.com), create a free project with your preferred region (e.g., Singapore to match Render).
+
+2. **Get connection string**: Dashboard → Project Settings → Database → Connection string → URI
+   - **Session mode (port 5432)**: Recommended for Django web servers
+   - **Transaction mode (port 6543)**: For serverless/ephemeral connections
+
+3. **Update Render environment**: Render Dashboard → studyzone-web → Environment → Set `DATABASE_URL`:
+   ```
+   postgresql://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:5432/postgres
+   ```
+
+4. **Verify**: Check Render logs for successful migrations, then test API endpoints.
+
+### Migrate Existing Data (Optional)
+
+```bash
+# Dump from Render
+pg_dump $RENDER_DATABASE_URL > studyzone_backup.sql
+
+# Restore to Supabase
+psql $SUPABASE_DATABASE_URL < studyzone_backup.sql
+```
+
+### Local Development
+
+Your local setup remains unchanged (uses `DB_*` variables from `.env`). To use Supabase locally:
+
+```bash
+# .env
+DATABASE_URL=postgresql://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:5432/postgres
+```
+
+### Troubleshooting
+
+- **Connection timeout**: Check IP whitelist in Supabase Dashboard → Settings → Database
+- **Migration errors**: Check Supabase logs in Dashboard → Logs
+- **Performance**: Use connection pooling (port 6543) for high-frequency connections
+
 ## API Overview
 
 ### Base URL
