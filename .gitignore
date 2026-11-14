@@ -18,3 +18,5 @@ backups/
 
 # uv cache (do not commit cache)
 .cache/
+.neon
+node_modules/

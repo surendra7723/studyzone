@@ -16,10 +16,10 @@
 # See the "Applying this blueprint" notes in the commit/deploy summary, or
 # run:  render blueprints validate render.yaml   (Render CLI v2.7.0+)
 #
-# DATABASE: This project uses Supabase PostgreSQL instead of Render's managed
-# database. Supabase provides a more sustainable free tier (no 90-day expiration).
+# DATABASE: This project uses Neon PostgreSQL instead of Render's managed
+# database. Neon provides a sustainable free tier with branching capabilities.
 # The DATABASE_URL is set manually in Render's environment variables from
-# Supabase's connection string (Project Settings > Database > Connection string).
+# Neon's connection string (Connection Details > Connection string).
 # ============================================
 
 services:
@@ -63,12 +63,12 @@ services:
       - key: ALLOWED_HOSTS
         value: studyzone-web.onrender.com
 
-      # --- Database (Supabase PostgreSQL) ---
-      # DATABASE_URL is set manually in Render dashboard from Supabase connection string.
-      # Get it from: Supabase Dashboard > Project Settings > Database > Connection string > URI
-      # Format: postgresql://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:5432/postgres
-      # Note: Use port 5432 for session mode (recommended for Django) or 6543 for transaction mode.
-      # The connection string already includes SSL parameters for Supabase.
+            # --- Database (Neon PostgreSQL) ---
+      # DATABASE_URL is set manually in Render dashboard from Neon connection string.
+      # Get it from: Neon Console > Project > Connection Details > Connection string
+      # Use pooled connection for serverless/Render: postgresql://...-pooler.aws.neon.tech/neondb
+      # Format: postgresql://neondb_owner:[password]@[endpoint]-pooler.[region].aws.neon.tech/neondb?sslmode=require
+      # The connection string includes SSL parameters required by Neon.
       # - key: DATABASE_URL
       #   value: "Set this in Render Dashboard > Environment"
 
@@ -150,7 +150,7 @@ services:
 #           name: studyzone-web
 #           type: web
 #           envVarKey: SECRET_KEY
-#       # DATABASE_URL: Set manually from Supabase connection string in Render Dashboard
+#             # DATABASE_URL: Set manually from Neon connection string in Render Dashboard
 #       - key: CELERY_BROKER_URL
 #         fromService:
 #           type: keyvalue
