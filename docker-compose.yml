@@ -3,7 +3,7 @@
 # ============================================
 # Usage:
 #   Development: docker-compose up
-#   Production:  docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#   Production:  docker-compose -f docker-compose.prod.yml up -d
 # ============================================
 
 services:
@@ -29,6 +29,7 @@ services:
       - DB_PASSWORD=${POSTGRES_PASSWORD:-studyzone}
       - DB_HOST=db
       - DB_PORT=5432
+      - DATABASE_SSL_REQUIRE=false
       - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-redispassword}@redis:6379/0
       - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-redispassword}@redis:6379/1
       - CHANNEL_REDIS_URL=redis://:${REDIS_PASSWORD:-redispassword}@redis:6379/2
@@ -47,6 +48,8 @@ services:
       - EMAIL_VERIFICATION_URL_BASE=${EMAIL_VERIFICATION_URL_BASE:-http://localhost:8000}
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
       - MOCK_TWILIO=${MOCK_TWILIO:-true}
+      - RUN_MIGRATIONS=true
+      - RUN_COLLECTSTATIC=true
     volumes:
       - .:/app:rw
       - static_volume:/app/staticfiles
@@ -97,7 +100,7 @@ services:
   # Redis Service
   # ============================================
   redis:
-    image: redis:8.1.0-alpine
+    image: redis:8.2.11-alpine
     container_name: studyzone-redis
     restart: unless-stopped
     command: >

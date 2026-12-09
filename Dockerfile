@@ -66,7 +66,14 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 # Copy application code
 COPY --chown=studyzone:studyzone . .
 
+# Build static assets without production secrets, database access, or AWS
+# credentials. Media is stored separately at runtime when S3 is enabled.
+USER studyzone
+RUN SECRET_KEY=build-only-not-for-runtime DEBUG=False USE_S3_MEDIA=false \
+    python manage.py collectstatic --noinput
+
 # Copy entrypoint script
+USER root
 COPY --chown=studyzone:studyzone docker/entrypoint.sh /app/docker/entrypoint.sh
 RUN chmod +x /app/docker/entrypoint.sh
 
@@ -82,7 +89,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # Entrypoint and command
 ENTRYPOINT ["/app/docker/entrypoint.sh"]
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", "--threads", "2", "config.wsgi:application"]
+CMD ["daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
 
 # ============================================
 # Stage 3: Development image (optional)

@@ -1,6 +1,7 @@
 from pathlib import Path
 import os
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -104,6 +105,7 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt",
     "drf_spectacular",
     "django_filters",
+    "storages",
     "core.apps.CoreConfig",
     "apps.user.apps.UserConfig",
     "apps.social.apps.SocialConfig",
@@ -172,6 +174,11 @@ CHANNEL_LAYERS = {
         },
     }
 }
+
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = os.getenv(
+    "CELERY_RESULT_BACKEND", "redis://localhost:6379/1"
+)
 
 # REST Framework Configuration
 REST_FRAMEWORK = {
@@ -289,10 +296,6 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "formatters": {
-        "verbose": {
-            "format": "{levelname} {asctime} {module} {thread:d}{message}",
-            "style": "{",
-        },
         "simple": {
             "format": "{levelname} {asctime} [{module}] {message}",
             "style": "{",
@@ -304,18 +307,32 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "formatter": "simple",
         },
-        "file": {
-            "level": "INFO",
-            "class": "logging.FileHandler",
-            "filename": os.path.join(BASE_DIR, "studyzone.log"),
-            "formatter": "verbose",
-        },
     },
     "loggers": {
         "django": {
-            "handlers": ["console", "file"],
+            "handlers": ["console"],
             "level": "INFO",
             "propagate": True,
         },
     },
 }
+USE_S3_MEDIA = os.getenv("USE_S3_MEDIA","false").lower() == "true"
+if USE_S3_MEDIA:
+    AWS_STORAGE_BUCKET_NAME = os.getenv("AWS_STORAGE_BUCKET_NAME")
+    AWS_S3_REGION_NAME = os.getenv("AWS_S3_REGION_NAME")
+    if not AWS_STORAGE_BUCKET_NAME or not AWS_S3_REGION_NAME:
+        raise ImproperlyConfigured(
+            "USE_S3_MEDIA requires AWS_STORAGE_BUCKET_NAME and AWS_S3_REGION_NAME."
+        )
+    AWS_FILE_OVERWRITE = False
+    AWS_DEFAULT_ACL = None
+    STORAGES = {
+        **STORAGES,         
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "location": "media",
+                "querystring_auth": True,
+            },
+        },
+    }

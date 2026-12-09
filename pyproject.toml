@@ -23,6 +23,7 @@ dependencies = [
     "pywebpush==1.14.1",
     "gunicorn>=22.0.0",
     "daphne>=4.2.2",
+    "django-storages[s3]>=1.14.6",
 ]
 
 [dependency-groups]

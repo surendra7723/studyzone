@@ -44,6 +44,7 @@ docker-compose*.yml
 .dockerignore
 
 # Environment files
+.env*
 .env
 .env.local
 .env.*.local

@@ -1,99 +1,130 @@
-# ============================================
-# Production Docker Compose Override
-# ============================================
-# Usage: docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-# ============================================
+# Standalone production stack for EC2.
+# PostgreSQL is external (for example, Neon or Supabase); only web is published
+# and is bound to loopback for a host-level Nginx/TLS proxy.
+# Use a URL-safe REDIS_PASSWORD (for example, a generated hex value) because
+# the value is also embedded in Redis connection URLs.
+
+x-app-environment: &app-environment
+  DJANGO_SETTINGS_MODULE: config.settings
+  DEBUG: "False"
+  SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL for external PostgreSQL is required}
+  DATABASE_SSL_REQUIRE: "true"
+  ALLOWED_HOSTS: ${ALLOWED_HOSTS:?ALLOWED_HOSTS is required}
+  CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:?CSRF_TRUSTED_ORIGINS is required}
+  SECURE_SSL_REDIRECT: "true"
+  SECURE_HSTS_SECONDS: "31536000"
+  SECURE_HSTS_INCLUDE_SUBDOMAINS: "true"
+  SECURE_HSTS_PRELOAD: "true"
+  SESSION_COOKIE_SECURE: "true"
+  CSRF_COOKIE_SECURE: "true"
+  SECURE_BROWSER_XSS_FILTER: "true"
+  SECURE_CONTENT_TYPE_NOSNIFF: "true"
+  X_FRAME_OPTIONS: DENY
+  USE_S3_MEDIA: "true"
+  AWS_STORAGE_BUCKET_NAME: ${AWS_STORAGE_BUCKET_NAME:?AWS_STORAGE_BUCKET_NAME is required}
+  AWS_S3_REGION_NAME: ${AWS_S3_REGION_NAME:?AWS_S3_REGION_NAME is required}
+  CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
+  CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/1
+  CHANNEL_REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/2
+  SOCIAL_PRESENCE_REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/3
 
 services:
+  redis:
+    image: redis:8.2.11-alpine
+    restart: always
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    mem_limit: 96m
+    cpus: 0.2
+
+  migrate:
+    image: ${IMAGE_REPOSITORY:?IMAGE_REPOSITORY is required}:${GIT_SHA:?GIT_SHA is required}
+    pull_policy: always
+    restart: "no"
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    environment:
+      <<: *app-environment
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      redis:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.5
+
   web:
-    # Image is tagged by git SHA by CI. Never deploy a floating tag in
-    # production; pull_policy is explicit so Compose will not silently
-    # rebuild from a mutated working tree.
-    image: studyzone:${GIT_SHA:?GIT_SHA is required in production}
-    build:
-      target: production
+    image: ${IMAGE_REPOSITORY:?IMAGE_REPOSITORY is required}:${GIT_SHA:?GIT_SHA is required}
     pull_policy: always
     restart: always
+    command: ["daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
     environment:
-      - DEBUG=False
-      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is required in production}
-      - ALLOWED_HOSTS=${ALLOWED_HOSTS:?ALLOWED_HOSTS is required in production}
-      - SECURE_SSL_REDIRECT=True
-      - SECURE_HSTS_SECONDS=31536000
-      - SECURE_HSTS_INCLUDE_SUBDOMAINS=True
-      - SECURE_HSTS_PRELOAD=True
-      - SESSION_COOKIE_SECURE=True
-      - CSRF_COOKIE_SECURE=True
-      - SECURE_BROWSER_XSS_FILTER=True
-      - SECURE_CONTENT_TYPE_NOSNIFF=True
-      - X_FRAME_OPTIONS=DENY
-    ports: []
-    labels:
-      - "com.centurylinklabs.watchtower.enable=true"
+      <<: *app-environment
+      RUN_MIGRATIONS: "false"
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
-      interval: 60s
+      interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
-    deploy:
-      resources:
-        limits:
-          cpus: '1.5'
-          memory: 1G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
-
-  db:
-    restart: always
-    ports: []
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 1G
-        reservations:
-          cpus: '0.25'
-          memory: 256M
-
-  redis:
-    restart: always
-    ports: []
-    command: >
-      sh -c "redis-server --appendonly yes
-      --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required in production}
-      --maxmemory 512mb
-      --maxmemory-policy allkeys-lru
-      --save 60 1000"
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 512M
-        reservations:
-          cpus: '0.1'
-          memory: 128M
+      start_period: 40s
+    mem_limit: 320m
+    cpus: 0.75
 
   celery-worker:
+    image: ${IMAGE_REPOSITORY:?IMAGE_REPOSITORY is required}:${GIT_SHA:?GIT_SHA is required}
+    pull_policy: always
     restart: always
-    command: celery -A config worker -l info --concurrency=4
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 1G
-        reservations:
-          cpus: '0.25'
-          memory: 256M
+    command: ["celery", "-A", "config", "worker", "-l", "warning", "--concurrency=1"]
+    environment:
+      <<: *app-environment
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    mem_limit: 192m
+    cpus: 0.5
 
   celery-beat:
+    image: ${IMAGE_REPOSITORY:?IMAGE_REPOSITORY is required}:${GIT_SHA:?GIT_SHA is required}
+    pull_policy: always
     restart: always
-    deploy:
-      resources:
-        limits:
-          cpus: '0.25'
-          memory: 256M
-        reservations:
-          cpus: '0.1'
-          memory: 128M
+    command: ["celery", "-A", "config", "beat", "-l", "warning", "--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"]
+    environment:
+      <<: *app-environment
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    mem_limit: 128m
+    cpus: 0.2
+
+volumes:
+  redis_data:
