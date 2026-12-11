@@ -63,8 +63,8 @@ services:
     command: ["python", "manage.py", "migrate", "--noinput"]
     environment:
       <<: *app-environment
-      DATABASE_URL: ${DATABASE_URL_UNPOOLED:?DATABASE_URL_UNPOOLED is required for migrations}
       RUN_MIGRATIONS: "false"
+      DATABASE_URL: ${DATABASE_URL_UNPOOLED:?DATABASE_URL_UNPOOLED required for migrations}
     depends_on:
       redis:
         condition: service_healthy
