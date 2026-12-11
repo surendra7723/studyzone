@@ -53,6 +53,7 @@ RUN groupadd -r studyzone && useradd -r -g studyzone studyzone
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     curl \
+    && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/staticfiles /app/media /app/logs \
     && chown -R studyzone:studyzone /app

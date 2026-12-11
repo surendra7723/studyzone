@@ -114,7 +114,7 @@ jobs:
 
       - name: Build production image
         if: always()
-        run: docker build --tag studyzone:${{ github.sha }} --target production .
+        run: docker build --pull --tag studyzone:${{ github.sha }} --target production .
 
       - name: Container image scan
         if: always()
@@ -218,6 +218,7 @@ jobs:
           context: .
           target: production
           platforms: linux/amd64
+          pull: true
           push: true
           tags: |
             ${{ steps.login-ecr.outputs.registry }}/studyzone-backend:${{ github.sha }}
