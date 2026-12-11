@@ -258,7 +258,7 @@ jobs:
             mv "$env_tmp" .env
 
             docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            docker compose -f docker-compose.prod.yml up -d --remove-orphans --wait --wait-timeout 120
             docker image prune -f
 
             docker image ls "$IMAGE_REPOSITORY" --format '{{.Repository}}:{{.Tag}}' |

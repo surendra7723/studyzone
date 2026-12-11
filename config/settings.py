@@ -7,7 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Database
-# Use Render's DATABASE_URL in production and the existing DB_* variables locally.
+# Use a managed PostgreSQL DATABASE_URL in production and DB_* variables locally.
 database_url = os.getenv("DATABASE_URL")
 if database_url:
     DATABASES = {
