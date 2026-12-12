@@ -51,7 +51,7 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
-# Trust Render's TLS-terminating proxy, otherwise request.is_secure() is
+# Trust the TLS-terminating reverse proxy, otherwise request.is_secure() is
 # always False behind the load balancer.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 

@@ -36,6 +36,7 @@ export SECRET_KEY="your-production-secret-key"
 export POSTGRES_PASSWORD="secure-db-password"
 export REDIS_PASSWORD="secure-redis-password"
 export ALLOWED_HOSTS="your-domain.com"
+export CSRF_TRUSTED_ORIGINS="https://your-domain.com"
 
 # Start production stack
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
@@ -88,6 +89,7 @@ See `.env.docker.example` for all available configuration options.
 | `POSTGRES_PASSWORD` | PostgreSQL password |
 | `REDIS_PASSWORD` | Redis password |
 | `ALLOWED_HOSTS` | Comma-separated allowed hosts |
+| `CSRF_TRUSTED_ORIGINS` | Comma-separated origins including scheme, e.g. `https://your-domain.com` |
 
 ## Useful Commands
 
