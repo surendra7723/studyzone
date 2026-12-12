@@ -108,6 +108,12 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$${HOSTNAME} --timeout=5 | grep -qi pong"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 45s
     mem_limit: 192m
     cpus: 0.5
 
@@ -124,6 +130,16 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import pathlib, sys; cmd = pathlib.Path('/proc/1/cmdline').read_bytes(); sys.exit(0 if b'celery' in cmd and b'beat' in cmd else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     mem_limit: 128m
     cpus: 0.2
 
