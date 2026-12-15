@@ -219,6 +219,7 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "Studyzone API",
     "DESCRIPTION": "API documentation for the Studyzone backend.",
     "VERSION": "1.0.0",
+    "REDOC_DIST": "https://cdn.jsdelivr.net/npm/redoc@2.5.0",
 }
 
 # Email verification settings
