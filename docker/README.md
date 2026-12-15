@@ -1,137 +1,167 @@
-# Docker Configuration
+# Docker and AWS deployment
 
-Complete Docker configuration for running the StudyZone application with all required services.
+This repository has separate Compose configurations for local development and
+production. Do not combine them for the EC2 deployment.
 
-## Services
+## Local development
 
-- **web** - Django web application (Gunicorn in production, runserver in development)
-- **db** - PostgreSQL 16 database with persistence
-- **redis** - Redis 8.1.0 for Celery broker, Channels, and caching
-- **celery-worker** - Celery worker for async task processing
-- **celery-beat** - Celery beat scheduler for periodic tasks
-
-## Quick Start
-
-### Development
+The root `docker-compose.yml` starts the Django development server, PostgreSQL,
+Redis, Celery worker, Celery Beat, and the local mail service.
 
 ```bash
-# Copy environment file and configure
-cp .env.docker.example .env.docker
-
-# Start all services
-docker compose up
-
-# Or run in background
-docker compose up -d
-
-# View logs
-docker compose logs -f web
+docker compose up --build
 ```
 
-### Production
+The example environment file is for local development:
 
 ```bash
-# Set required environment variables
-export SECRET_KEY="your-production-secret-key"
-export POSTGRES_PASSWORD="secure-db-password"
-export REDIS_PASSWORD="secure-redis-password"
-export ALLOWED_HOSTS="your-domain.com"
-export CSRF_TRUSTED_ORIGINS="https://your-domain.com"
-
-# Start production stack
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+cp .env.docker.example .env
 ```
 
-## Architecture
+Review the example values before using them. They are not production
+credentials. Local PostgreSQL data is kept in a named Docker volume; `docker
+compose down -v` deletes that data.
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                      studyzone_network                           │
-│                    (172.28.0.0/16)                               │
-│                                                                  │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────────────┐  │
-│  │     web     │───▶│     db      │    │   celery-worker     │  │
-│  │  (Django)   │    │ (PostgreSQL)│    │   (Task Runner)     │  │
-│  │   :8000     │    │   :5432     │    │                     │  │
-│  └──────┬──────┘    └─────────────┘    └──────────┬──────────┘  │
-│         │                                          │             │
-│         │          ┌─────────────┐                 │             │
-│         └─────────▶│    redis    │◀────────────────┘             │
-│                    │   :6379     │                               │
-│                    └──────┬──────┘                               │
-│                           │                                       │
-│                    ┌──────▼──────┐                               │
-│                    │ celery-beat │                               │
-│                    │ (Scheduler) │                               │
-│                    └─────────────┘                               │
-└─────────────────────────────────────────────────────────────────┘
+## Production architecture
+
+The EC2 production stack uses:
+
+```text
+Internet -> host Nginx (80/443, TLS)
+         -> Daphne in Docker (127.0.0.1:8000)
+         -> external PostgreSQL (Neon)
+         -> Redis in Docker
 ```
 
-## Volume Persistence
+Nginx is installed and managed by systemd on the EC2 host; it is not a Compose
+service. It proxies normal HTTP requests and WebSockets to Daphne. The
+production Compose file publishes only `127.0.0.1:8000` and does not start a
+PostgreSQL container. Redis, Daphne, Celery worker, Celery Beat, and the
+one-shot migration service run in Compose.
 
-| Volume | Purpose |
-|--------|---------|
-| `studyzone_postgres_data` | Database files |
-| `studyzone_redis_data` | Redis AOF persistence |
-| `studyzone_static_volume` | Collected static files |
-| `studyzone_media_volume` | User uploaded files |
-| `studyzone_log_volume` | Application logs |
+Use an Elastic IP for the EC2 instance and point the DNS record at it. The TLS
+certificate must cover the hostname used by clients. `ALLOWED_HOSTS` contains
+bare hostnames/IPs; `CSRF_TRUSTED_ORIGINS` contains complete origins including
+`https://`.
 
-## Environment Variables
+## EC2 environment
 
-See `.env.docker.example` for all available configuration options.
+Create `~/studyzone/.env` on EC2 and restrict access to it:
 
-### Required for Production
+```bash
+chmod 600 ~/studyzone/.env
+```
 
-| Variable | Description |
-|----------|-------------|
+Required values include:
+
+| Variable | Purpose |
+|----------|---------|
 | `SECRET_KEY` | Django secret key |
-| `POSTGRES_PASSWORD` | PostgreSQL password |
-| `REDIS_PASSWORD` | Redis password |
-| `ALLOWED_HOSTS` | Comma-separated allowed hosts |
-| `CSRF_TRUSTED_ORIGINS` | Comma-separated origins including scheme, e.g. `https://your-domain.com` |
+| `DATABASE_URL` | Neon pooled PostgreSQL URL for web and Celery |
+| `DATABASE_URL_UNPOOLED` | Neon direct PostgreSQL URL for migrations |
+| `ALLOWED_HOSTS` | Comma-separated bare hostnames/IPs |
+| `CSRF_TRUSTED_ORIGINS` | Comma-separated full origins, e.g. `https://studyzone.example` |
+| `REDIS_PASSWORD` | URL-safe password for the Compose Redis service |
+| `AWS_STORAGE_BUCKET_NAME` | Private S3 media bucket name |
+| `AWS_S3_REGION_NAME` | Bucket region |
 
-## Useful Commands
+The EC2 instance role supplies AWS credentials for S3 and ECR image pulls. Do
+not put `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY` in `.env`. The GitHub
+Actions OIDC role supplies credentials for publishing images to ECR.
+
+The deployment workflow writes `IMAGE_REPOSITORY` and `GIT_SHA` to `.env`;
+normally, do not set or update these manually.
+
+For HTTPS production, keep the security defaults enabled in Compose:
+`SECURE_SSL_REDIRECT=true`, secure cookies, and HSTS. If TLS is intentionally
+not configured during initial testing, disable the redirect, HSTS, and secure
+cookies explicitly in `.env`; do not use that HTTP-only configuration for
+real user credentials.
+
+## Deployments
+
+`.github/workflows/deploy.yml` runs CI on pushes to `main` (Markdown and
+`docs/**`-only changes are ignored) and can also be started with
+`workflow_dispatch` on `main`. After tests pass, it:
+
+1. Assumes the GitHub OIDC role and pushes the production `linux/amd64` image
+   to ECR tagged with the commit SHA and `latest`.
+2. Connects to EC2 using the `EC2_HOST`, `EC2_USER`, and `EC2_SSH_KEY` GitHub
+   secrets. `EC2_HOST` should be the Elastic IP or a DNS name resolving to it;
+   `EC2_USER` is `ec2-user`.
+3. Pulls the repository and image, then starts the production Compose stack.
+   The one-shot `migrate` service runs Django migrations using the direct
+   database URL. Web and Celery start only after migration succeeds.
+4. Waits for service healthchecks and prints service status and migration logs
+   if startup fails.
+
+After an Elastic IP or `EC2_HOST` secret change, manually run the workflow on
+`main` to verify the current SSH target and deployment path. Check
+`docker compose -f docker-compose.prod.yml ps` on EC2 after deployment.
+
+## Operational checks on EC2
+
+Run these from `~/studyzone` on the EC2 host:
 
 ```bash
-# Rebuild containers after dependency changes
-docker compose build --no-cache
+# Inspect production services
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs --tail=100 web celery-worker celery-beat
 
-# Run database migrations
-docker compose exec web python manage.py migrate
+# Confirm all database migrations are applied ([X] for each migration)
+docker compose -f docker-compose.prod.yml exec -T web \
+  python manage.py showmigrations --list
 
-# Create superuser
-docker compose exec web python manage.py createsuperuser
+# Check the public HTTPS health endpoint from a client or from EC2
+curl -fsSI https://your-hostname/api/health/
 
-# View container logs
-docker compose logs -f celery-worker
-
-# Scale celery workers
-docker compose up -d --scale celery-worker=3
-
-# Stop all services
-docker compose down
-
-# Stop and remove volumes (WARNING: destroys data)
-docker compose down -v
+# Check Certbot's certificate and renewal automation
+sudo /opt/certbot/bin/certbot certificates
+sudo systemctl list-timers --all | grep -i certbot
+sudo /opt/certbot/bin/certbot renew --dry-run
 ```
 
-## Health Checks
+The web healthcheck sends `X-Forwarded-Proto: https` because Django trusts the
+TLS-terminating Nginx proxy and redirects headerless HTTP requests to HTTPS.
+Celery worker and Beat have separate healthchecks appropriate to their
+processes.
 
-All services include health checks:
+To verify S3 media access, run a temporary upload/read/delete smoke test inside
+the running `web` container using Django's `default_storage`. This confirms
+the container can use its instance-role credentials without static AWS keys:
 
-- **web**: HTTP GET `/api/health/`
-- **db**: `pg_isready` command
-- **redis**: `redis-cli ping`
-- **celery-worker**: `celery inspect ping`
-- **celery-beat**: Process check with `pgrep`
+```bash
+docker compose -f docker-compose.prod.yml exec -T web python - <<'PY'
+import django
+django.setup()
 
-## Multi-stage Dockerfile
+from uuid import uuid4
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 
-The Dockerfile uses three stages:
+name = f"health-checks/s3-write-test-{uuid4().hex}.txt"
+saved = default_storage.save(name, ContentFile(b"StudyZone S3 access check"))
+try:
+    if not default_storage.exists(saved):
+        raise RuntimeError("Uploaded S3 object could not be read back")
+    print("S3 write/read succeeded")
+finally:
+    default_storage.delete(saved)
 
-1. **builder** - Compiles dependencies with uv
-2. **production** - Optimized production image
-3. **development** - Production + dev tools
+print("Temporary test object deleted")
+PY
+```
 
-Target is selected via `target: development` or `target: production` in compose files.
+Production media uses the private S3 bucket; the EC2 instance role needs the
+corresponding bucket/object permissions.
+
+Do not drop tables or mark migrations as faked to get a deployment past a
+schema error without first backing up the database and verifying the existing
+schema against the migration. Normal deployments run the migrations recorded
+in the repository.
+
+## Image lifecycle
+
+`infra/ecr-lifecycle-policy.json` retains the most recent two ECR images.
+Retention of two images limits accumulation but does not guarantee a particular
+storage size; image sizes determine actual ECR usage.

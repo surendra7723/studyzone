@@ -28,34 +28,40 @@ Update the values for your local PostgreSQL, Redis, and email settings.
 3. Run database migrations
 
 ```bash
-uv run python manage.py migrate
+uv run --env-file .env python manage.py migrate
 ```
 
 4. Create a superuser
 
 ```bash
-uv run python manage.py createsuperuser
+uv run --env-file .env python manage.py createsuperuser
 ```
 
 5. Start Redis and the app
 
 ```bash
 redis-server
-uv run python manage.py runserver
+uv run --env-file .env python manage.py runserver
 ```
 
 6. Start Celery workers when needed
 
 ```bash
-uv run celery -A config worker -l info
-uv run celery -A config beat -l info
+uv run --env-file .env celery -A config worker -l info
+uv run --env-file .env celery -A config beat -l info
 ```
 
 ## Docker
 
+For local development, start the Compose stack with:
+
 ```bash
 docker compose up --build
 ```
+
+For the AWS EC2 production architecture, environment setup, CI/CD, migrations,
+TLS renewal, and operational checks, see the
+[Docker and AWS deployment guide](docker/README.md).
 
 ## API docs
 
