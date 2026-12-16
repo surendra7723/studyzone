@@ -61,6 +61,7 @@ Required values include:
 | `DATABASE_URL_UNPOOLED` | Neon direct PostgreSQL URL for migrations |
 | `ALLOWED_HOSTS` | Comma-separated bare hostnames/IPs |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated full origins, e.g. `https://studyzone.example` |
+| `SENTRY_DSN` | Optional Sentry project DSN; set it to enable error reporting |
 | `REDIS_PASSWORD` | URL-safe password for the Compose Redis service |
 | `AWS_STORAGE_BUCKET_NAME` | Private S3 media bucket name |
 | `AWS_S3_REGION_NAME` | Bucket region |
@@ -125,6 +126,38 @@ The web healthcheck sends `X-Forwarded-Proto: https` because Django trusts the
 TLS-terminating Nginx proxy and redirects headerless HTTP requests to HTTPS.
 Celery worker and Beat have separate healthchecks appropriate to their
 processes.
+
+To verify Sentry error reporting:
+
+1. Make sure EC2 has the current `docker-compose.prod.yml`, then add
+   `SENTRY_DSN=<your-project-dsn>` to `~/studyzone/.env`. Keep the file
+   restricted (`chmod 600 ~/studyzone/.env`); do not paste the DSN into logs
+   or source control.
+2. Recreate the application services so they receive the new environment:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml up -d web celery-worker celery-beat
+   ```
+
+3. Confirm the web container received a DSN without printing its value:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T web \
+     python -c "import os; print('SENTRY_DSN configured' if os.getenv('SENTRY_DSN') else 'SENTRY_DSN missing')"
+   ```
+
+4. Send a uniquely named test event from the running app:
+
+   ```bash
+   docker compose -f docker-compose.prod.yml exec -T web \
+     python manage.py shell -c \
+     'import sentry_sdk; event_id = sentry_sdk.capture_message("StudyZone production Sentry smoke test", level="warning"); sentry_sdk.flush(timeout=10); print("Sentry event ID:", event_id)'
+   ```
+
+   A non-empty event ID means the SDK created an event. Confirm the
+   `StudyZone production Sentry smoke test` event appears in the correct
+   Sentry project; allow a short time for it to arrive. This checks event
+   delivery, but does not intentionally trigger a production HTTP error.
 
 To verify S3 media access, run a temporary upload/read/delete smoke test inside
 the running `web` container using Django's `default_storage`. This confirms

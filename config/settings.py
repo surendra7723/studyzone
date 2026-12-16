@@ -1,10 +1,21 @@
-from pathlib import Path
 import os
+from pathlib import Path
+
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
+import sentry_sdk
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Sentry is disabled when SENTRY_DSN is empty.
+sentry_sdk.init(
+    dsn=os.getenv("SENTRY_DSN", ""),
+    # To customize collected data (user info, request bodies, AI inputs/outputs),
+    # see https://docs.sentry.io/platforms/python/data-management/data-collected/
+    # data_collection={"user_info": False},
+)
+
 
 # Database
 # Use a managed PostgreSQL DATABASE_URL in production and DB_* variables locally.

@@ -18,12 +18,15 @@ django_asgi_app = get_asgi_application()
 
 from apps.social.middleware import JwtAuthMiddlewareStack
 from apps.social.routing import websocket_urlpatterns
+from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
 
 application = ProtocolTypeRouter(
-	{
-		"http": django_asgi_app,
-		"websocket": JwtAuthMiddlewareStack(
-			URLRouter(websocket_urlpatterns)
-		),
-	}
+    {
+        "http": django_asgi_app,
+        "websocket": SentryAsgiMiddleware(
+            JwtAuthMiddlewareStack(
+                URLRouter(websocket_urlpatterns)
+            )
+        ),
+    }
 )
