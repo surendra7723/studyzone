@@ -29,6 +29,7 @@ from apps.leaderboard.models import (
     StreakMilestone,
     UserMilestone,
     StreakFreeze,
+    ProcessedActivityEvent,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,11 @@ class TimezoneService:
         return (timezone.now().astimezone(user_tz) - timedelta(days=1)).date()
 
 
+def _enqueue_streak_followups(user_id: int, current_streak: int) -> None:
+    check_milestones.delay(user_id, current_streak)
+    update_redis_leaderboard.delay(user_id)
+
+
 @shared_task(
     bind=True,
     max_retries=3,
@@ -63,7 +69,9 @@ class TimezoneService:
     acks_late=True,
     reject_on_worker_lost=True,
 )
-def update_user_streak(self, user_id: int, activity_type: str, **kwargs):
+def update_user_streak(
+    self, user_id: int, activity_type: str, event_id: str, **kwargs
+):
     """
     Update user streak after an activity.
     Uses select_for_update() to prevent race conditions.
@@ -72,24 +80,48 @@ def update_user_streak(self, user_id: int, activity_type: str, **kwargs):
     
     User = get_user_model()
     
+    if activity_type not in DailyActivityLog.ActivityType.values:
+        raise ValueError(f"Unknown activity type: {activity_type}")
+
     try:
         with transaction.atomic():
             user = User.objects.select_for_update().get(id=user_id)
-            
-            user_streak, created = UserStreak.objects.select_for_update().get_or_create(
+
+            user_streak, _ = UserStreak.objects.select_for_update().get_or_create(
                 user=user,
                 defaults={'user_timezone': 'UTC'}
             )
             
-            tz_service = TimezoneService()
-            activity_date = tz_service.get_user_local_date(user_streak)
+            activity_date = TimezoneService.get_user_local_date(user_streak)
+
+            event, event_created = ProcessedActivityEvent.objects.get_or_create(
+                event_id=event_id,
+                defaults={
+                    "user": user,
+                    "activity_date": activity_date,
+                    "activity_type": activity_type,
+                    "metadata": kwargs,
+                },
+            )
+            if not event_created:
+                if (
+                    event.user_id != user_id
+                    or event.activity_type != activity_type
+                    or event.metadata != kwargs
+                ):
+                    raise ValueError("Activity event ID was reused with different data.")
+                current_streak = user_streak.current_streak
+                transaction.on_commit(
+                    lambda: _enqueue_streak_followups(user_id, current_streak)
+                )
+                return
             
-            activity_log, log_created = DailyActivityLog.objects.select_for_update().get_or_create(
+            activity_log, _ = DailyActivityLog.objects.select_for_update().get_or_create(
                 user=user,
                 activity_date=activity_date,
                 defaults={'activity_types': []}
             )
-            
+
             activity_log.add_activity(activity_type, **kwargs)
             
             previous_activity_date = user_streak.last_activity_date
@@ -119,13 +151,17 @@ def update_user_streak(self, user_id: int, activity_type: str, **kwargs):
             user_streak.refresh_from_db()
             user_streak.update_longest_streak()
             
-            check_milestones.delay(user_id, user_streak.current_streak)
-            update_redis_leaderboard.delay(user_id)
+            current_streak = user_streak.current_streak
+            transaction.on_commit(
+                lambda: _enqueue_streak_followups(user_id, current_streak)
+            )
             
             logger.info(f"Updated streak for user {user_id}: current={user_streak.current_streak}")
             
     except User.DoesNotExist:
         logger.error(f"User {user_id} does not exist")
+    except ValueError:
+        raise
     except Exception as e:
         logger.exception(f"Error updating streak for user {user_id}: {e}")
         self.retry(exc=e)
@@ -143,39 +179,41 @@ def daily_streak_reset(self):
     reset_count = 0
     freeze_used_count = 0
     
-    for user_streak in UserStreak.objects.filter(is_frozen=False).select_related('user').select_for_update():
-        user_local_date = tz_service.get_user_local_date(user_streak)
-        expected_last_activity = user_local_date - timedelta(days=1)
-        
-        if user_streak.last_activity_date is None:
-            continue
-        
-        days_since_activity = (user_local_date - user_streak.last_activity_date).days
-        
-        if days_since_activity <= 1:
-            # Active today or yesterday, streak continues
-            continue
-        elif days_since_activity == 2:
-            # Missed 1 day, use freeze if available
-            remaining_freezes = StreakFreeze.get_remaining_freezes(user_streak.user)
-            
-            if remaining_freezes > 0:
-                StreakFreeze.objects.create(
-                    user=user_streak.user,
-                    used_for_date=expected_last_activity
-                )
-                freeze_used_count += 1
+    with transaction.atomic():
+        for user_streak in (
+            UserStreak.objects.filter(is_frozen=False)
+            .select_related("user")
+            .select_for_update(of=("self",))
+        ):
+            user_local_date = tz_service.get_user_local_date(user_streak)
+            expected_last_activity = user_local_date - timedelta(days=1)
+
+            if user_streak.last_activity_date is None:
+                continue
+
+            days_since_activity = (user_local_date - user_streak.last_activity_date).days
+
+            if days_since_activity <= 1:
+                continue
+            elif days_since_activity == 2:
+                remaining_freezes = StreakFreeze.get_remaining_freezes(user_streak.user)
+
+                if remaining_freezes > 0:
+                    StreakFreeze.objects.create(
+                        user=user_streak.user,
+                        used_for_date=expected_last_activity
+                    )
+                    freeze_used_count += 1
+                else:
+                    user_streak.current_streak = 0
+                    user_streak.streak_start_date = None
+                    user_streak.save()
+                    reset_count += 1
             else:
                 user_streak.current_streak = 0
                 user_streak.streak_start_date = None
                 user_streak.save()
                 reset_count += 1
-        else:
-            # Missed 2+ days, reset streak
-            user_streak.current_streak = 0
-            user_streak.streak_start_date = None
-            user_streak.save()
-            reset_count += 1
     
     logger.info(f"Daily streak reset: {reset_count} resets, {freeze_used_count} freezes used")
     return {'reset_count': reset_count, 'freeze_used_count': freeze_used_count}
@@ -366,12 +404,13 @@ def check_milestones(self, user_id: int, current_streak: int):
         ).exclude(achievers__user=user)
         
         for milestone in milestones:
-            UserMilestone.objects.create(
+            _, created = UserMilestone.objects.get_or_create(
                 user=user,
                 milestone=milestone,
-                streak_at_achievement=current_streak
+                defaults={"streak_at_achievement": current_streak},
             )
-            logger.info(f"User {user_id} achieved milestone: {milestone.name}")
+            if created:
+                logger.info(f"User {user_id} achieved milestone: {milestone.name}")
             
     except User.DoesNotExist:
         logger.error(f"User {user_id} not found for milestone check")

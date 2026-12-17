@@ -203,6 +203,26 @@ class DailyActivityLog(TimeStampedModel):
         )
 
 
+class ProcessedActivityEvent(TimeStampedModel):
+    """Records processed event IDs so Celery redelivery cannot double-count."""
+
+    event_id = models.UUIDField(primary_key=True, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="processed_activity_events",
+    )
+    activity_date = models.DateField()
+    activity_type = models.CharField(
+        max_length=32,
+        choices=DailyActivityLog.ActivityType.choices,
+    )
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "activity_date"])]
+
+
 class LeaderboardEntry(TimeStampedModel):
     """
     Cached leaderboard entry for efficient retrieval.

@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from unittest.mock import patch, MagicMock
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.test import TestCase, override_settings
@@ -27,6 +28,7 @@ from apps.leaderboard.tasks import (
     sync_all_leaderboards,
     cleanup_old_snapshots,
 )
+from apps.leaderboard.services import LeaderboardService
 
 User = get_user_model()
 
@@ -64,13 +66,23 @@ class UpdateUserStreakTests(TestCase):
         self.redis_patcher.stop()
         self.milestone_patcher.stop()
 
+    def run_activity(self, activity_type, event_id=None, **kwargs):
+        event_id = str(event_id or uuid4())
+        with self.captureOnCommitCallbacks(execute=True):
+            return update_user_streak(
+                self.user.id,
+                activity_type,
+                event_id,
+                **kwargs,
+            )
+
     def test_update_streak_first_activity(self):
         # Ensure no previous activity
         self.streak.current_streak = 0
         self.streak.last_activity_date = None
         self.streak.save()
         
-        update_user_streak(self.user.id, DailyActivityLog.ActivityType.POMODORO)
+        self.run_activity(DailyActivityLog.ActivityType.POMODORO)
         self.streak.refresh_from_db()
         self.assertEqual(self.streak.current_streak, 1)
         self.assertEqual(self.streak.streak_start_date, timezone.now().date())
@@ -82,7 +94,7 @@ class UpdateUserStreakTests(TestCase):
         self.streak.last_activity_date = timezone.now().date()
         self.streak.save()
         
-        update_user_streak(self.user.id, DailyActivityLog.ActivityType.TASK_COMPLETED)
+        self.run_activity(DailyActivityLog.ActivityType.TASK_COMPLETED)
         self.streak.refresh_from_db()
         self.assertEqual(self.streak.current_streak, 1)
 
@@ -92,7 +104,7 @@ class UpdateUserStreakTests(TestCase):
         self.streak.last_activity_date = yesterday
         self.streak.save()
         
-        update_user_streak(self.user.id, DailyActivityLog.ActivityType.POMODORO)
+        self.run_activity(DailyActivityLog.ActivityType.POMODORO)
         self.streak.refresh_from_db()
         self.assertEqual(self.streak.current_streak, 2)
 
@@ -102,9 +114,52 @@ class UpdateUserStreakTests(TestCase):
         self.streak.last_activity_date = two_days_ago
         self.streak.save()
         
-        update_user_streak(self.user.id, DailyActivityLog.ActivityType.POMODORO)
+        self.run_activity(DailyActivityLog.ActivityType.POMODORO)
         self.streak.refresh_from_db()
         self.assertEqual(self.streak.current_streak, 1)
+
+    def test_redelivery_with_same_event_id_does_not_double_count(self):
+        event_id = str(uuid4())
+
+        self.run_activity(
+            DailyActivityLog.ActivityType.POMODORO,
+            event_id=event_id,
+            duration_minutes=25,
+        )
+        self.run_activity(
+            DailyActivityLog.ActivityType.POMODORO,
+            event_id=event_id,
+            duration_minutes=25,
+        )
+
+        activity = DailyActivityLog.objects.get(user=self.user)
+        self.streak.refresh_from_db()
+        self.assertEqual(activity.pomodoro_count, 1)
+        self.assertEqual(activity.total_study_minutes, 25)
+        self.assertEqual(self.streak.current_streak, 1)
+        self.assertEqual(self.mock_milestone.call_count, 2)
+        self.assertEqual(self.mock_redis.call_count, 2)
+
+
+class LeaderboardActivityDispatchTests(TestCase):
+    @patch("apps.leaderboard.services.update_user_streak.delay")
+    def test_record_activity_passes_stable_event_id(self, mock_update):
+        user = User.objects.create_user(username="activity-user")
+        event_id = str(uuid4())
+
+        LeaderboardService.record_activity(
+            user.id,
+            DailyActivityLog.ActivityType.POMODORO,
+            event_id=event_id,
+            duration_minutes=25,
+        )
+
+        mock_update.assert_called_once_with(
+            user.id,
+            DailyActivityLog.ActivityType.POMODORO,
+            event_id,
+            duration_minutes=25,
+        )
 
 
 @override_settings(CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}})
@@ -170,9 +225,11 @@ class MilestoneTests(TestCase):
     @patch("apps.leaderboard.tasks.update_redis_leaderboard.delay")
     def test_check_milestones(self, mock_update_redis):
         check_milestones(self.user.id, 7)
+        check_milestones(self.user.id, 7)
         self.assertTrue(
             UserMilestone.objects.filter(user=self.user, milestone__required_streak=7).exists()
         )
+        self.assertEqual(UserMilestone.objects.filter(user=self.user).count(), 1)
 
 
 class CleanupOldSnapshotsTests(TestCase):

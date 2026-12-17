@@ -4,7 +4,10 @@ Services layer for leaderboard operations.
 
 from datetime import timedelta
 from typing import List, Dict, Optional, Any
+from uuid import UUID, uuid4
+
 import redis
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -28,9 +31,20 @@ class LeaderboardService:
         return redis.from_url(redis_url)
     
     @staticmethod
-    def record_activity(user_id: int, activity_type: str, **kwargs) -> None:
-        """Record user activity and trigger streak update."""
-        update_user_streak.delay(user_id, activity_type, **kwargs)
+    def record_activity(
+        user_id: int,
+        activity_type: str,
+        *,
+        event_id: UUID | str | None = None,
+        **kwargs,
+    ) -> None:
+        """Queue activity processing with an ID stable across task retries."""
+        update_user_streak.delay(
+            user_id,
+            activity_type,
+            str(event_id if event_id is not None else uuid4()),
+            **kwargs,
+        )
     
     @staticmethod
     def get_leaderboard(leaderboard_type: str = 'global', limit: int = 100, offset: int = 0):
