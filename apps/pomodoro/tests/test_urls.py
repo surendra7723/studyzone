@@ -30,12 +30,14 @@ class PomodoroUrlResolutionTests(APITestCase):
             reverse("pomodoro:pomodoro-session-list"),
             {
                 "session_type": "focus",
-                "active_minutes": 25,
-                "break_minutes": 5,
             },
             format="json",
         )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(response.data["is_completed"])
+        self.assertIsNone(response.data["end_time"])
+        self.assertEqual(response.data["active_minutes"], 0)
+        self.assertEqual(response.data["break_minutes"], 0)
 
     def test_pomodoro_detail_endpoint_accessible(self):
         user = User.objects.create_user(
@@ -46,8 +48,6 @@ class PomodoroUrlResolutionTests(APITestCase):
             reverse("pomodoro:pomodoro-session-list"),
             {
                 "session_type": "focus",
-                "active_minutes": 25,
-                "break_minutes": 5,
             },
             format="json",
         )

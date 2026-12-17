@@ -1,6 +1,15 @@
 from rest_framework import serializers
 from .models import PomodoroSession, TaskSession, Goal
 
+POMODORO_SESSION_SERVER_MANAGED_FIELDS = (
+    "user",
+    "start_time",
+    "end_time",
+    "is_completed",
+    "active_minutes",
+    "break_minutes",
+)
+
 
 class PomodoroSessionSerializer(serializers.ModelSerializer):
     class Meta:
@@ -15,13 +24,34 @@ class PomodoroSessionSerializer(serializers.ModelSerializer):
             "active_minutes",
             "break_minutes",
         )
-        read_only_fields = ("id", "user", "start_time")
+        read_only_fields = ("id", *POMODORO_SESSION_SERVER_MANAGED_FIELDS)
+
+    def validate(self, attrs):
+        errors = {
+            field: "This field is managed by the server."
+            for field in POMODORO_SESSION_SERVER_MANAGED_FIELDS
+            if field in self.initial_data
+        }
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
 
 
 class TaskSessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = TaskSession
         fields = ("id", "task", "pomodoro_session", "duration_minutes")
+
+    def validate(self, attrs):
+        task = attrs.get("task", getattr(self.instance, "task", None))
+        session = attrs.get(
+            "pomodoro_session", getattr(self.instance, "pomodoro_session", None)
+        )
+        if task and session and task.user_id != session.user_id:
+            raise serializers.ValidationError(
+                {"task": "Task and Pomodoro session must belong to the same user."}
+            )
+        return attrs
 
 
 class GoalSerializer(serializers.ModelSerializer):

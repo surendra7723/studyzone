@@ -1,4 +1,7 @@
-from rest_framework import viewsets
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from drf_spectacular.utils import (
@@ -22,22 +25,12 @@ from .serializers import PomodoroSessionSerializer, GoalSerializer
     ),
     create=extend_schema(
         summary="Create a pomodoro session",
-        description="Create a new pomodoro session",
+        description="Start a new Pomodoro session for the authenticated user.",
         tags=["Pomodoro - Sessions"],
     ),
     retrieve=extend_schema(
         summary="Get pomodoro session details",
         description="Retrieve details of a specific pomodoro session",
-        tags=["Pomodoro - Sessions"],
-    ),
-    update=extend_schema(
-        summary="Update a pomodoro session",
-        description="Update all fields of a pomodoro session",
-        tags=["Pomodoro - Sessions"],
-    ),
-    partial_update=extend_schema(
-        summary="Partially update a pomodoro session",
-        description="Update specific fields of a pomodoro session",
         tags=["Pomodoro - Sessions"],
     ),
     destroy=extend_schema(
@@ -50,6 +43,55 @@ class PomodoroSessionViewSet(UserScopedViewSet):
     queryset = PomodoroSession.objects.all()
     serializer_class = PomodoroSessionSerializer
     permission_classes = [IsAuthenticatedAndActive]
+    http_method_names = ["get", "post", "delete", "head", "options"]
+
+    @extend_schema(
+        summary="Complete a Pomodoro session",
+        description=(
+            "Completes an active session. The server records the end time and "
+            "calculates elapsed active or break minutes."
+        ),
+        request=None,
+        responses=PomodoroSessionSerializer,
+        tags=["Pomodoro - Sessions"],
+    )
+    @action(detail=True, methods=["post"])
+    @transaction.atomic
+    def complete(self, request, pk=None):
+        session = get_object_or_404(
+            self.filter_queryset(self.get_queryset()).select_for_update(),
+            pk=pk,
+        )
+        self.check_object_permissions(request, session)
+        if session.is_completed:
+            raise serializers.ValidationError(
+                {"detail": "This Pomodoro session is already completed."}
+            )
+
+        end_time = timezone.now()
+        elapsed_seconds = (end_time - session.start_time).total_seconds()
+        if elapsed_seconds < 0:
+            raise serializers.ValidationError(
+                {"detail": "Session end time cannot be earlier than its start time."}
+            )
+
+        elapsed_minutes = int(elapsed_seconds // 60)
+        session.end_time = end_time
+        session.is_completed = True
+        if session.session_type == PomodoroSession.SessionType.FOCUS:
+            session.active_minutes = elapsed_minutes
+        else:
+            session.break_minutes = elapsed_minutes
+        session.save(
+            update_fields=[
+                "end_time",
+                "is_completed",
+                "active_minutes",
+                "break_minutes",
+                "updated_at",
+            ]
+        )
+        return Response(self.get_serializer(session).data)
 
 
 @extend_schema_view(
