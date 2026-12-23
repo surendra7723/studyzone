@@ -75,7 +75,7 @@ class PomodoroSessionViewSet(UserScopedViewSet):
                 {"detail": "Session end time cannot be earlier than its start time."}
             )
 
-        elapsed_minutes = int(elapsed_seconds // 60)
+        elapsed_minutes = int((elapsed_seconds + 30) // 60)
         session.end_time = end_time
         session.is_completed = True
         if session.session_type == PomodoroSession.SessionType.FOCUS:

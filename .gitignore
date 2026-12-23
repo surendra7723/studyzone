@@ -5,6 +5,7 @@ bin/
 .dbsqlite
 __pycache__/
 staticfiles/
+media/
 *.pyc
 .env
 .idea/

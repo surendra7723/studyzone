@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -75,6 +76,29 @@ class PomodoroSessionLifecycleTests(APITestCase):
         self.assertTrue(session.is_completed)
         self.assertEqual(session.active_minutes, 0)
         self.assertEqual(session.break_minutes, 6)
+
+    def test_complete_rounds_duration_to_nearest_minute(self):
+        fixed_now = timezone.now()
+        for elapsed_seconds, expected_minutes in (
+            (29, 0),
+            (30, 1),
+            (59.9, 1),
+        ):
+            with self.subTest(elapsed_seconds=elapsed_seconds):
+                session = self.create_session()
+                PomodoroSession.objects.filter(pk=session.pk).update(
+                    start_time=fixed_now - timedelta(seconds=elapsed_seconds)
+                )
+
+                with patch("apps.pomodoro.views.timezone.now", return_value=fixed_now):
+                    response = self.client.post(
+                        reverse(
+                            "pomodoro:pomodoro-session-complete", args=[session.pk]
+                        )
+                    )
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual(response.data["active_minutes"], expected_minutes)
 
     def test_completed_session_cannot_be_completed_again(self):
         session = self.create_session()
