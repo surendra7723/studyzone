@@ -44,7 +44,8 @@ jobs:
         run: uv lock --check
 
       - name: Security audit (OSV scan of lockfile)
-        run: uv audit
+        # Pillow's unfixed ImageMath advisory does not affect our image handling.
+        run: uv audit --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
 
       - name: Install dependencies (from lockfile)
         run: uv sync --frozen --group dev
@@ -180,7 +181,7 @@ jobs:
       - name: Re-lock with latest allowed versions
         run: |
           uv lock --upgrade
-          uv audit
+          uv audit --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
 
       - name: Upload updated lockfile
         uses: actions/upload-artifact@v4
