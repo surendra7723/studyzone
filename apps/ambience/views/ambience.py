@@ -1,11 +1,11 @@
-from rest_framework.generics import ListAPIView
+from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.permissions import AllowAny
 
 from core.mixins import PaginationMixin
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
-from ..models import AmbienceTrack, Category
-from ..serializers import AmbienceCategorySerializer, AmbienceTrackSerializer
+from ..models import AmbienceTrack, Category, Soundscape
+from ..serializers import AmbienceCategorySerializer, AmbienceTrackSerializer, SoundscapeSerializer
 
 
 @extend_schema(
@@ -43,3 +43,32 @@ class AmbienceCategoryListView(PaginationMixin, ListAPIView):
     queryset = Category.objects.all()
     serializer_class = AmbienceCategorySerializer
     permission_classes = [AllowAny]
+
+
+def available_soundscapes():
+    return (
+        Soundscape.objects.filter(is_active=True, layers__isnull=False)
+        .exclude(layers__asset__is_active=False)
+        .exclude(layers__asset__file="")
+        .distinct()
+        .prefetch_related("layers__asset")
+    )
+
+
+@extend_schema(summary="List soundscapes", tags=["Ambience"])
+class SoundscapeListView(PaginationMixin, ListAPIView):
+    serializer_class = SoundscapeSerializer
+    permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        return available_soundscapes()
+
+
+@extend_schema(summary="Get a soundscape", tags=["Ambience"])
+class SoundscapeDetailView(RetrieveAPIView):
+    serializer_class = SoundscapeSerializer
+    permission_classes = [AllowAny]
+    lookup_field = "slug"
+
+    def get_queryset(self):
+        return available_soundscapes()

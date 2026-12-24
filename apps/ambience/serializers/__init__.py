@@ -1,4 +1,4 @@
-from .ambience import AmbienceCategorySerializer, AmbienceTrackSerializer
+from .ambience import AmbienceCategorySerializer, AmbienceTrackSerializer, SoundscapeSerializer
 from .base import AmbienceBaseSerializer
 
-__all__ = ["AmbienceBaseSerializer", "AmbienceTrackSerializer", "AmbienceCategorySerializer"]
+__all__ = ["AmbienceBaseSerializer", "AmbienceTrackSerializer", "AmbienceCategorySerializer", "SoundscapeSerializer"]
