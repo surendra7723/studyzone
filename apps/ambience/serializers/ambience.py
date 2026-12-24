@@ -9,6 +9,7 @@ class AmbienceTrackSerializer(BaseModelSerializer):
     class Meta:
         model = AmbienceTrack
         fields = ["id", "name", "category", "file", "duration_seconds", "is_active"]
+        read_only_fields = ["duration_seconds"]
 
 
 class AmbienceCategorySerializer(BaseModelSerializer):

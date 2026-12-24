@@ -1,4 +1,10 @@
+import tempfile
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.test import override_settings
 from django.core.exceptions import ValidationError
 
 from apps.ambience.models import Category, AmbienceTrack, Soundscape, SoundscapeLayer
@@ -19,6 +25,38 @@ class AmbienceModelTest(TestCase):
             name="Rain Sounds", category=category, duration_seconds=60
         )
         self.assertTrue(track.is_active)
+
+    def test_track_duration_is_detected_and_updated_from_audio_file(self):
+        with tempfile.TemporaryDirectory() as media_root:
+            with override_settings(MEDIA_ROOT=media_root):
+                with patch(
+                    "apps.ambience.models.ambience.MutagenFile",
+                    side_effect=[
+                        SimpleNamespace(info=SimpleNamespace(length=60.1)),
+                        SimpleNamespace(info=SimpleNamespace(length=12)),
+                    ],
+                ):
+                    track = AmbienceTrack.objects.create(
+                        name="Rain Sounds",
+                        file=SimpleUploadedFile("rain.mp3", b"first audio"),
+                    )
+                    self.assertEqual(track.duration_seconds, 61)
+
+                    track.file = SimpleUploadedFile("rain.mp3", b"replacement audio")
+                    track.save()
+                    self.assertEqual(track.duration_seconds, 12)
+
+                with track.file.storage.open(track.file.name, "rb") as stored_file:
+                    self.assertEqual(stored_file.read(), b"replacement audio")
+
+    def test_track_rejects_audio_with_unreadable_duration(self):
+        with patch("apps.ambience.models.ambience.MutagenFile", return_value=None):
+            track = AmbienceTrack(
+                name="Invalid audio",
+                file=SimpleUploadedFile("invalid.mp3", b"not audio"),
+            )
+            with self.assertRaises(ValidationError):
+                track.full_clean()
 
     def test_category_name_uniqueness(self):
         Category.objects.create(name="Rain")

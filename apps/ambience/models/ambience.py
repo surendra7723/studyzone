@@ -1,6 +1,10 @@
+from math import ceil, isfinite
+
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
+from mutagen import File as MutagenFile
+from mutagen import MutagenError
 
 from .base import BaseAmbienceModel
 
@@ -22,11 +26,55 @@ class AmbienceTrack(BaseAmbienceModel):
         Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="tracks"
     )
     file = models.FileField(upload_to="ambience/")
-    duration_seconds = models.PositiveIntegerField()
+    duration_seconds = models.PositiveIntegerField(editable=False)
     is_active = models.BooleanField(default=True, db_index=True)
 
     class Meta:
         ordering = ["name"]
+
+    def _detect_duration(self):
+        uploaded_file = self.file.file
+        uploaded_file.seek(0)
+        try:
+            audio = MutagenFile(uploaded_file)
+        except (MutagenError, OSError, EOFError, ValueError) as exc:
+            raise ValidationError(
+                {
+                    "file": "Could not read audio duration. Upload a supported audio file."
+                }
+            ) from exc
+        finally:
+            uploaded_file.seek(0)
+
+        duration = getattr(getattr(audio, "info", None), "length", None)
+        if (
+            not isinstance(duration, (int, float))
+            or not isfinite(duration)
+            or duration <= 0
+        ):
+            raise ValidationError(
+                {
+                    "file": "Could not read audio duration. Upload a supported audio file."
+                }
+            )
+        return ceil(duration)
+
+    def clean(self):
+        super().clean()
+        if self.file and not self.file._committed:
+            self.duration_seconds = self._detect_duration()
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if (
+            self.file
+            and not self.file._committed
+            and (update_fields is None or "file" in update_fields)
+        ):
+            self.duration_seconds = self._detect_duration()
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "duration_seconds"}
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name

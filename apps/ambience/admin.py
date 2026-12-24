@@ -14,6 +14,7 @@ class AmbienceTrackAdmin(admin.ModelAdmin):
     list_display = ["name", "category", "duration_seconds", "is_active"]
     list_filter = ["category", "is_active"]
     search_fields = ["name"]
+    readonly_fields = ["duration_seconds"]
 
 
 class SoundscapeLayerInline(admin.TabularInline):
