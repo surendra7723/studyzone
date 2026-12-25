@@ -31,6 +31,7 @@ from drf_spectacular.views import (
 )
 
 from apps.user.views import AdminUserViewSet, UserViewSet, UserProfileViewSet
+from apps.pomodoro.views import DashboardOverviewView
 from config import settings
 
 
@@ -82,6 +83,7 @@ urlpatterns = [
     path("api/social/", include("apps.social.urls")),
     path("api/ambience/", include("apps.ambience.urls")),
     path("api/pomodoro/", include("apps.pomodoro.urls")),
+    path("api/dashboard/overview/", DashboardOverviewView.as_view(), name="dashboard-overview"),
     path("api/notifications/", include("apps.notifications.urls")),
     path("api/server/", include("apps.server.urls")),
     path("api/leaderboard/", include("apps.leaderboard.urls")),

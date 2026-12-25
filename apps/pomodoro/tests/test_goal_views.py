@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.pomodoro.models import Goal
+from apps.tasks.models.tasks import Task
 
 User = get_user_model()
 
@@ -159,3 +160,32 @@ class GoalApiTests(APITestCase):
         self.assertIn("count", response.data)
         self.assertIn("results", response.data)
         self.assertEqual(len(response.data["results"]), 20)
+
+    def test_goal_progress_reports_linked_tasks(self):
+        goal = Goal.objects.create(
+            user=self.user, title="Study Goal", target_date="2026-12-31"
+        )
+        Task.objects.create(
+            user=self.user,
+            goal=goal,
+            title="Completed task",
+            estimated_pomodoros=3,
+            is_completed=True,
+        )
+        Task.objects.create(
+            user=self.user,
+            goal=goal,
+            title="Pending task",
+            estimated_pomodoros=2,
+        )
+
+        response = self.client.get(
+            reverse("pomodoro:goal-progress", args=[goal.id])
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["total_tasks"], 2)
+        self.assertEqual(response.data["completed_tasks"], 1)
+        self.assertEqual(response.data["pending_tasks"], 1)
+        self.assertEqual(response.data["completion_percentage"], 50.0)
+        self.assertEqual(response.data["estimated_pomodoros"], 5)

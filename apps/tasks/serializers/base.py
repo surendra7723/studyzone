@@ -38,12 +38,13 @@ class TaskSerializer(serializers.ModelSerializer):
     """Serializer for Task model."""
     
     category_name = serializers.CharField(source='category.name', read_only=True)
+    goal_title = serializers.CharField(source='goal.title', read_only=True)
     is_overdue = serializers.SerializerMethodField()
     
     class Meta:
         model = Task
         fields = [
-            'id', 'title', 'description', 'category', 'category_name',
+            'id', 'title', 'description', 'category', 'category_name', 'goal', 'goal_title',
             'priority', 'due_date', 'estimated_pomodoros',
             'is_completed', 'is_overdue', 'created_at', 'updated_at'
         ]
@@ -82,5 +83,11 @@ class TaskSerializer(serializers.ModelSerializer):
             if attrs['category'].user != user:
                 raise serializers.ValidationError({
                     'category': 'Category must belong to you.'
+                })
+        if attrs.get('goal'):
+            user = self.context['request'].user
+            if attrs['goal'].user != user:
+                raise serializers.ValidationError({
+                    'goal': 'Goal must belong to you.'
                 })
         return attrs

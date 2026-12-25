@@ -161,3 +161,40 @@ class PomodoroSessionLifecycleTests(APITestCase):
 
         self.assertFalse(serializer.is_valid())
         self.assertIn("task", serializer.errors)
+
+    def test_task_session_api_filters_to_authenticated_user(self):
+        task = Task.objects.create(
+            user=self.user,
+            title="My task",
+            estimated_pomodoros=1,
+        )
+        session = self.create_session()
+        response = self.client.post(
+            reverse("pomodoro:task-session-list"),
+            {
+                "task": task.pk,
+                "pomodoro_session": session.pk,
+                "duration_minutes": 25,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(TaskSession.objects.count(), 1)
+
+    def test_task_session_summary_requires_owned_task(self):
+        other_user = User.objects.create_user(
+            username="summary_owner", password="StrongPass123!"
+        )
+        task = Task.objects.create(
+            user=other_user,
+            title="Other task",
+            estimated_pomodoros=2,
+        )
+
+        response = self.client.get(
+            reverse("pomodoro:task-session-summary"),
+            {"task": task.pk},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

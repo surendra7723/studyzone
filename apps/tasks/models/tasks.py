@@ -55,6 +55,13 @@ class Task(OwnedModel, BaseTasksModel):
     category = models.ForeignKey(
         Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="tasks"
     )
+    goal = models.ForeignKey(
+        "pomodoro.Goal",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tasks",
+    )
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True, null=True)
     priority = models.IntegerField(
@@ -78,6 +85,10 @@ class Task(OwnedModel, BaseTasksModel):
         if self.category and self.user_id and self.category.user_id != self.user_id:
             raise ValidationError(
                 {"category": "Category must belong to the same user as the task."}
+            )
+        if self.goal and self.user_id and self.goal.user_id != self.user_id:
+            raise ValidationError(
+                {"goal": "Goal must belong to the same user as the task."}
             )
 
     def __str__(self):

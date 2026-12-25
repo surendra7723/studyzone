@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.tasks.models.tasks import Category, Task
+from apps.pomodoro.models import Goal
 
 User = get_user_model()
 
@@ -156,3 +157,22 @@ class TaskBulkOperationsApiTests(APITestCase):
             reverse("tasks:task-bulk-create"), [], format="json"
         )
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_task_cannot_reference_another_users_goal(self):
+        other_goal = Goal.objects.create(
+            user=self.other_user,
+            title="Bob goal",
+            target_date="2026-12-31",
+        )
+
+        response = self.client.post(
+            reverse("tasks:task-list"),
+            {
+                "title": "Invalid task",
+                "goal": other_goal.id,
+                "estimated_pomodoros": 1,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
