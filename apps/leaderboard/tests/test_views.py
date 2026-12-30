@@ -25,6 +25,23 @@ class LeaderboardApiTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('entries', response.data)
 
+    def test_get_leaderboard_rejects_invalid_type(self):
+        url = reverse('leaderboard:get-leaderboard')
+        response = self.client.get(url, {'type': 'invalid'})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_get_leaderboard_rejects_invalid_pagination(self):
+        url = reverse('leaderboard:get-leaderboard')
+
+        response = self.client.get(url, {'limit': 'many'})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        response = self.client.get(url, {'limit': 0})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        response = self.client.get(url, {'offset': -1})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_get_user_rank(self):
         url = reverse('leaderboard:get-user-rank')
         response = self.client.get(url)
@@ -51,6 +68,15 @@ class LeaderboardApiTests(TestCase):
         url = reverse('leaderboard:get-streak-history')
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_get_streak_history_rejects_invalid_days(self):
+        url = reverse('leaderboard:get-streak-history')
+
+        response = self.client.get(url, {'days': 'month'})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        response = self.client.get(url, {'days': 366})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_get_milestones(self):
         url = reverse('leaderboard:get-milestones')

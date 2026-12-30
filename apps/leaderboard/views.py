@@ -12,6 +12,40 @@ from apps.leaderboard.models import UserStreak, LeaderboardEntry
 from apps.leaderboard.services import LeaderboardService, StreakService, MilestoneService
 
 
+def _get_valid_leaderboard_type(request):
+    leaderboard_type = request.query_params.get('type', 'global')
+    valid_types = [choice[0] for choice in LeaderboardEntry.LeaderboardType.choices]
+    if leaderboard_type not in valid_types:
+        return None, Response(
+            {'error': f'Invalid type. Valid: {valid_types}'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return leaderboard_type, None
+
+
+def _get_non_negative_integer(request, name, default, maximum=None):
+    raw_value = request.query_params.get(name, default)
+    try:
+        value = int(raw_value)
+    except (TypeError, ValueError):
+        return None, Response(
+            {'error': f'{name} must be an integer'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if value < 0:
+        return None, Response(
+            {'error': f'{name} must be non-negative'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if maximum is not None and value > maximum:
+        return None, Response(
+            {'error': f'{name} must be at most {maximum}'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return value, None
+
+
 @extend_schema(
     tags=['Leaderboard'],
     responses={
@@ -28,13 +62,19 @@ from apps.leaderboard.services import LeaderboardService, StreakService, Milesto
 @permission_classes([IsAuthenticated])
 def get_leaderboard(request):
     """Get global leaderboard rankings."""
-    leaderboard_type = request.query_params.get('type', 'global')
-    limit = int(request.query_params.get('limit', 100))
-    offset = int(request.query_params.get('offset', 0))
-    
-    valid_types = [t[0] for t in LeaderboardEntry.LeaderboardType.choices]
-    if leaderboard_type not in valid_types:
-        return Response({'error': f'Invalid type. Valid: {valid_types}'}, status=400)
+    leaderboard_type, error = _get_valid_leaderboard_type(request)
+    if error:
+        return error
+
+    limit, error = _get_non_negative_integer(request, 'limit', 100, 1000)
+    if error:
+        return error
+    if limit == 0:
+        return Response({'error': 'limit must be greater than zero'}, status=status.HTTP_400_BAD_REQUEST)
+
+    offset, error = _get_non_negative_integer(request, 'offset', 0)
+    if error:
+        return error
     
     leaderboard = LeaderboardService.get_leaderboard(leaderboard_type, limit, offset)
     return Response({'leaderboard_type': leaderboard_type, 'entries': leaderboard})
@@ -48,6 +88,7 @@ def get_leaderboard(request):
             fields={
                 "rank": serializers.IntegerField(allow_null=True),
                 "message": serializers.CharField(required=False),
+                "total_score": serializers.IntegerField(required=False),
             },
         )
     },
@@ -56,7 +97,9 @@ def get_leaderboard(request):
 @permission_classes([IsAuthenticated])
 def get_user_rank(request):
     """Get current user's rank in the leaderboard."""
-    leaderboard_type = request.query_params.get('type', 'global')
+    leaderboard_type, error = _get_valid_leaderboard_type(request)
+    if error:
+        return error
     rank_info = LeaderboardService.get_user_rank(request.user.id, leaderboard_type)
     return Response(rank_info or {'rank': None, 'message': 'Not ranked yet'})
 
@@ -67,10 +110,10 @@ def get_user_rank(request):
         200: inline_serializer(
             "NearbyUsersResponse",
             fields={
-                "users": serializers.ListField(
-                    child=serializers.DictField(),
-                    required=False,
-                ),
+                "user_rank": serializers.IntegerField(allow_null=True),
+                "user_score": serializers.IntegerField(required=False),
+                "above": serializers.ListField(child=serializers.DictField()),
+                "below": serializers.ListField(child=serializers.DictField()),
             },
         )
     },
@@ -79,11 +122,21 @@ def get_user_rank(request):
 @permission_classes([IsAuthenticated])
 def get_nearby_users(request):
     """Get users ranked around the current user."""
-    leaderboard_type = request.query_params.get('type', 'global')
+    leaderboard_type, error = _get_valid_leaderboard_type(request)
+    if error:
+        return error
+
+    above, error = _get_non_negative_integer(request, 'above', 5, 100)
+    if error:
+        return error
+    below, error = _get_non_negative_integer(request, 'below', 5, 100)
+    if error:
+        return error
+
     nearby = LeaderboardService.get_users_around_user(
         request.user.id, leaderboard_type,
-        int(request.query_params.get('above', 5)),
-        int(request.query_params.get('below', 5))
+        above,
+        below,
     )
     return Response(nearby)
 
@@ -93,7 +146,14 @@ def get_nearby_users(request):
     responses={
         200: inline_serializer(
             "StreakStatusResponse",
-            fields={"streak": serializers.DictField(required=False)},
+            fields={
+                "current_streak": serializers.IntegerField(),
+                "longest_streak": serializers.IntegerField(),
+                "last_activity_date": serializers.DateField(allow_null=True),
+                "streak_start_date": serializers.DateField(allow_null=True),
+                "is_frozen": serializers.BooleanField(),
+                "remaining_freezes": serializers.IntegerField(),
+            },
         )
     },
 )
@@ -113,7 +173,8 @@ def get_streak_status(request):
             "StreakFreezeResponse",
             fields={
                 "success": serializers.BooleanField(),
-                "detail": serializers.CharField(required=False),
+                "message": serializers.CharField(required=False),
+                "remaining_freezes": serializers.IntegerField(required=False),
             },
         )
     },
@@ -142,7 +203,11 @@ def use_streak_freeze(request):
 @permission_classes([IsAuthenticated])
 def get_streak_history(request):
     """Get streak activity history for current user."""
-    days = int(request.query_params.get('days', 30))
+    days, error = _get_non_negative_integer(request, 'days', 30, 365)
+    if error:
+        return error
+    if days == 0:
+        return Response({'error': 'days must be greater than zero'}, status=status.HTTP_400_BAD_REQUEST)
     history = StreakService.get_streak_history(request.user.id, days)
     return Response({'days': days, 'history': history})
 
@@ -194,9 +259,9 @@ def update_user_timezone(request):
         return Response({'error': 'Timezone required'}, status=400)
     
     try:
-        from zoneinfo import ZoneInfo
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
         ZoneInfo(timezone_str)
-    except Exception:
+    except (KeyError, TypeError, ValueError, ZoneInfoNotFoundError):
         return Response({'error': f'Invalid timezone: {timezone_str}'}, status=400)
     
     streak, _ = UserStreak.objects.get_or_create(user=request.user, defaults={'user_timezone': timezone_str})
