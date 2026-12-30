@@ -103,7 +103,12 @@ hyperfine --runs 5 'uv lock --check'
 - [x] Network isolation test: `uv sync --frozen --group dev --offline` passes with a warm cache and correctly **fails** with an empty cache (proving no hidden runtime fetch). Enforced as a CI step `Verify offline install (air-gapped capability)`.
 - [x] **Pass criteria:** `uv audit` clean (128 packages); prod export contains zero dev packages; grype flags verified against `--help`; `--offline` install verified in CI.
 
-**Known accepted risk:** none — audit is clean. Re-run `uv audit` on every release; if a new advisory appears with no patched version, document it here as an accepted risk with a tracking issue.
+**Known accepted risk:** Pillow 13.0.0 is affected by
+`GHSA-rr9w-vmjp-9cg9` (`CVE-2026-137940`) for ImageMath integer division and
+modulo. No fixed release was available when this was recorded. CI ignores this
+advisory only with `--ignore-until-fixed`; the gate will fail again as soon as
+a fixed Pillow release is available. Re-run `uv audit` on every release and
+upgrade to the first fixed version.
 
 ## Phase 5 — CI/CD pipeline integration (`deploy.yml`)
 
