@@ -49,7 +49,10 @@ AUTH_USER_MODEL = "user.User"
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-dev-only-key")
+SECRET_KEY = os.getenv(
+    "SECRET_KEY",
+    "django-insecure-dev-only-studyzone-key-2026",
+)
 # SECURITY WARNING: don't run with debug turned on in production!
 # Must parse the string: a non-empty "False" env value is truthy in Python,
 # which would wrongly enable DEBUG and pull in dev-only apps below.
@@ -156,7 +159,14 @@ if DEBUG:
 
 ROOT_URLCONF = "config.urls"
 
-CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+CORS_ALLOW_ALL_ORIGINS = False
+
+DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 
 TEMPLATES = [
     {
@@ -208,6 +218,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": os.getenv("DRF_THROTTLE_ANON", "100/hour"),
         "user": os.getenv("DRF_THROTTLE_USER", "1000/hour"),
+        "social_auth": os.getenv("DRF_THROTTLE_SOCIAL_AUTH", "10/hour"),
+        "social_link": os.getenv("DRF_THROTTLE_SOCIAL_LINK", "30/hour"),
     },
 }
 

@@ -61,6 +61,9 @@ Required values include:
 | `DATABASE_URL_UNPOOLED` | Neon direct PostgreSQL URL for migrations |
 | `ALLOWED_HOSTS` | Comma-separated bare hostnames/IPs |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated full origins, e.g. `https://studyzone.example` |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated frontend origins allowed by CORS |
+| `DRF_THROTTLE_SOCIAL_AUTH` | Social sign-in and confirmation throttle, default `10/hour` |
+| `DRF_THROTTLE_SOCIAL_LINK` | Linked-account management throttle, default `30/hour` |
 | `SENTRY_DSN` | Optional Sentry project DSN; set it to enable error reporting |
 | `REDIS_PASSWORD` | URL-safe password for the Compose Redis service |
 | `AWS_STORAGE_BUCKET_NAME` | Private S3 media bucket name |

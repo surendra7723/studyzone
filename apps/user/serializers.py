@@ -458,6 +458,14 @@ class ConfirmSocialLinkSerializer(serializers.Serializer):
             intent.used_at = timezone.now()
             intent.save(update_fields=["used_at", "updated_at"])
 
+        logger.info(
+            "Social account linked",
+            extra={
+                "social_provider": intent.provider,
+                "social_user_id": user.id,
+                "audit_action": "social_link_confirm",
+            },
+        )
         return {
             "detail": "Social account linked successfully.",
             "requires_confirmation": False,
@@ -506,6 +514,14 @@ class LinkSocialAccountSerializer(serializers.Serializer):
                 )
 
             social_account, _ = _create_or_update_social_account(user, identity)
+        logger.info(
+            "Social account linked",
+            extra={
+                "social_provider": provider,
+                "social_user_id": user.id,
+                "audit_action": "social_link",
+            },
+        )
         return social_account
 
 
@@ -536,6 +552,14 @@ class UnlinkSocialAccountSerializer(serializers.Serializer):
                 )
 
             social_account.delete()
+        logger.info(
+            "Social account unlinked",
+            extra={
+                "social_provider": provider,
+                "social_user_id": user.id,
+                "audit_action": "social_unlink",
+            },
+        )
         return None
 
 

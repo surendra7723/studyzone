@@ -5,6 +5,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 
 from core.mixins import SoftDeleteMixin
 from core.permissions import IsAuthenticatedAndActive, IsOwnerOrReadOnly
@@ -37,6 +38,24 @@ class UserViewSet(SoftDeleteMixin, viewsets.ViewSet):
     queryset = User.objects.all()
     permission_classes = [IsAuthenticatedAndActive]
     serializer_class = UserRegistrationSerializer
+
+    def get_throttles(self):
+        social_auth_actions = {
+            "auth_google",
+            "auth_facebook",
+            "confirm_social_link",
+        }
+        social_link_actions = {
+            "linked_accounts",
+            "unlink_linked_account",
+        }
+        if self.action in social_auth_actions:
+            self.throttle_scope = "social_auth"
+        elif self.action in social_link_actions:
+            self.throttle_scope = "social_link"
+        else:
+            return super().get_throttles()
+        return [ScopedRateThrottle()]
 
     def get_permissions(self):
         if self.action in {
@@ -141,6 +160,7 @@ class UserViewSet(SoftDeleteMixin, viewsets.ViewSet):
                 description="Social provider name (e.g. google, facebook)",
                 required=True,
                 type=str,
+                location=OpenApiParameter.PATH,
             ),
         ],
     )

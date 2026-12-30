@@ -2,17 +2,28 @@
 API Views for Streak-Based Leaderboard System.
 """
 
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
 
 from apps.leaderboard.models import UserStreak, LeaderboardEntry
 from apps.leaderboard.services import LeaderboardService, StreakService, MilestoneService
 
 
-@extend_schema(tags=['Leaderboard'])
+@extend_schema(
+    tags=['Leaderboard'],
+    responses={
+        200: inline_serializer(
+            "LeaderboardResponse",
+            fields={
+                "leaderboard_type": serializers.CharField(),
+                "entries": serializers.ListField(child=serializers.DictField()),
+            },
+        )
+    },
+)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_leaderboard(request):
@@ -29,7 +40,18 @@ def get_leaderboard(request):
     return Response({'leaderboard_type': leaderboard_type, 'entries': leaderboard})
 
 
-@extend_schema(tags=['Leaderboard'])
+@extend_schema(
+    tags=['Leaderboard'],
+    responses={
+        200: inline_serializer(
+            "UserRankResponse",
+            fields={
+                "rank": serializers.IntegerField(allow_null=True),
+                "message": serializers.CharField(required=False),
+            },
+        )
+    },
+)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_user_rank(request):
@@ -39,7 +61,20 @@ def get_user_rank(request):
     return Response(rank_info or {'rank': None, 'message': 'Not ranked yet'})
 
 
-@extend_schema(tags=['Leaderboard'])
+@extend_schema(
+    tags=['Leaderboard'],
+    responses={
+        200: inline_serializer(
+            "NearbyUsersResponse",
+            fields={
+                "users": serializers.ListField(
+                    child=serializers.DictField(),
+                    required=False,
+                ),
+            },
+        )
+    },
+)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_nearby_users(request):
@@ -53,7 +88,15 @@ def get_nearby_users(request):
     return Response(nearby)
 
 
-@extend_schema(tags=['Streak'])
+@extend_schema(
+    tags=['Streak'],
+    responses={
+        200: inline_serializer(
+            "StreakStatusResponse",
+            fields={"streak": serializers.DictField(required=False)},
+        )
+    },
+)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_streak_status(request):
@@ -62,7 +105,19 @@ def get_streak_status(request):
     return Response(streak_info)
 
 
-@extend_schema(tags=['Streak'])
+@extend_schema(
+    tags=['Streak'],
+    request=None,
+    responses={
+        200: inline_serializer(
+            "StreakFreezeResponse",
+            fields={
+                "success": serializers.BooleanField(),
+                "detail": serializers.CharField(required=False),
+            },
+        )
+    },
+)
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def use_streak_freeze(request):
@@ -71,7 +126,18 @@ def use_streak_freeze(request):
     return Response(result, status=200 if result['success'] else 400)
 
 
-@extend_schema(tags=['Streak'])
+@extend_schema(
+    tags=['Streak'],
+    responses={
+        200: inline_serializer(
+            "StreakHistoryResponse",
+            fields={
+                "days": serializers.IntegerField(),
+                "history": serializers.ListField(child=serializers.DictField()),
+            },
+        )
+    },
+)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_streak_history(request):
@@ -81,7 +147,18 @@ def get_streak_history(request):
     return Response({'days': days, 'history': history})
 
 
-@extend_schema(tags=['Milestones'])
+@extend_schema(
+    tags=['Milestones'],
+    responses={
+        200: inline_serializer(
+            "MilestonesResponse",
+            fields={
+                "milestones": serializers.ListField(child=serializers.DictField()),
+                "next_milestone": serializers.JSONField(allow_null=True),
+            },
+        )
+    },
+)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_milestones(request):
@@ -92,7 +169,22 @@ def get_milestones(request):
     })
 
 
-@extend_schema(tags=['Streak'])
+@extend_schema(
+    tags=['Streak'],
+    request=inline_serializer(
+        "UpdateTimezoneRequest",
+        fields={"timezone": serializers.CharField()},
+    ),
+    responses={
+        200: inline_serializer(
+            "UpdateTimezoneResponse",
+            fields={
+                "success": serializers.BooleanField(),
+                "timezone": serializers.CharField(),
+            },
+        )
+    },
+)
 @api_view(['PUT'])
 @permission_classes([IsAuthenticated])
 def update_user_timezone(request):

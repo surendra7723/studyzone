@@ -1,8 +1,13 @@
 """Views for the dictionary app."""
 
 from django.utils import timezone
-from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
-from rest_framework import status, viewsets
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    extend_schema,
+    extend_schema_view,
+    inline_serializer,
+)
+from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException
 from rest_framework.permissions import IsAuthenticated
@@ -247,26 +252,15 @@ class WordEntryViewSet(UserScopedViewSet):
         summary="Bulk toggle entry types",
         description="Bulk update entry types between note and bookmark",
         tags=["Dictionary - Words"],
-        request={
-            "application/json": {
-                "schema": {
-                    "type": "object",
-                    "properties": {
-                        "ids": {
-                            "type": "array",
-                            "items": {"type": "integer"},
-                            "description": "List of word entry IDs",
-                        },
-                        "entry_type": {
-                            "type": "string",
-                            "enum": ["note", "bookmark"],
-                            "description": "The new entry type",
-                        },
-                    },
-                    "required": ["ids", "entry_type"],
-                }
-            }
-        },
+        request=inline_serializer(
+            "BulkToggleEntryTypeRequest",
+            fields={
+                "ids": serializers.ListField(
+                    child=serializers.IntegerField(),
+                ),
+                "entry_type": serializers.CharField(),
+            },
+        ),
     )
     @action(detail=False, methods=['post'], url_path='bulk-toggle')
     def bulk_toggle_type(self, request):

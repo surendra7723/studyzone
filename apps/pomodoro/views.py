@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from drf_spectacular.utils import (
     extend_schema,
     extend_schema_view,
+    inline_serializer,
     OpenApiParameter,
 )
 
@@ -264,6 +265,27 @@ class TaskSessionViewSet(viewsets.ModelViewSet):
 class DashboardOverviewView(APIView):
     permission_classes = [IsAuthenticatedAndActive]
 
+    @extend_schema(
+        summary="Get dashboard overview",
+        tags=["Pomodoro - Dashboard"],
+        responses={
+            200: inline_serializer(
+                "DashboardOverviewResponse",
+                fields={
+                    "active_goal": serializers.JSONField(allow_null=True),
+                    "today_tasks": serializers.ListField(child=serializers.DictField()),
+                    "pending_tasks": serializers.IntegerField(),
+                    "overdue_tasks": serializers.IntegerField(),
+                    "active_pomodoro_session": serializers.JSONField(
+                        allow_null=True
+                    ),
+                    "today_pomodoros": serializers.IntegerField(),
+                    "today_focus_minutes": serializers.IntegerField(),
+                    "today_break_minutes": serializers.IntegerField(),
+                },
+            )
+        },
+    )
     def get(self, request):
         today = timezone.localdate()
         active_goal = (
