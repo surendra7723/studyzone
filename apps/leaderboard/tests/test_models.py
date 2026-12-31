@@ -94,6 +94,13 @@ class StreakFreezeModelTests(TestCase):
     def test_get_remaining_freezes(self):
         self.assertEqual(StreakFreeze.get_remaining_freezes(self.user), 3)
 
+    def test_invalid_timezone_falls_back_to_utc(self):
+        streak = UserStreak.objects.get(user=self.user)
+        streak.user_timezone = "/America/New_York"
+        streak.save(update_fields=["user_timezone"])
+
+        self.assertEqual(StreakFreeze.get_remaining_freezes(self.user), 3)
+
     def test_use_freeze(self):
         yesterday = timezone.now().date() - timedelta(days=1)
         StreakFreeze.objects.create(user=self.user, used_for_date=yesterday)

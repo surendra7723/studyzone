@@ -26,7 +26,7 @@ def _get_timezone(timezone_name):
     """Return a valid ZoneInfo, falling back to UTC for invalid stored values."""
     try:
         return ZoneInfo(timezone_name)
-    except (ZoneInfoNotFoundError, TypeError):
+    except (ZoneInfoNotFoundError, TypeError, ValueError):
         return ZoneInfo("UTC")
 
 
