@@ -24,6 +24,7 @@ from rest_framework_simplejwt.views import (
     TokenRefreshView,
     TokenVerifyView,
 )
+from rest_framework.throttling import ScopedRateThrottle
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularRedocView,
@@ -33,6 +34,16 @@ from drf_spectacular.views import (
 from apps.user.views import AdminUserViewSet, UserViewSet, UserProfileViewSet
 from apps.pomodoro.views import DashboardOverviewView
 from config import settings
+
+
+class AuthRefreshView(TokenRefreshView):
+    throttle_scope = "auth_refresh"
+    throttle_classes = (ScopedRateThrottle,)
+
+
+class AuthVerifyView(TokenVerifyView):
+    throttle_scope = "auth_verify"
+    throttle_classes = (ScopedRateThrottle,)
 
 
 # Health check endpoint for Docker
@@ -70,12 +81,12 @@ urlpatterns = [
     ),
     path(
         "api/auth/token/refresh/",
-        TokenRefreshView.as_view(),
+        AuthRefreshView.as_view(),
         name="token_refresh",
     ),
     path(
         "api/auth/token/verify/",
-        TokenVerifyView.as_view(),
+        AuthVerifyView.as_view(),
         name="token_verify",
     ),
     path("api/dictionary/", include("dictionary_app.urls")),

@@ -7,7 +7,11 @@ from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.leaderboard.models import UserStreak, LeaderboardEntry
+from apps.leaderboard.models import (
+    UserStreak,
+    LeaderboardEntry,
+    StreakFreeze,
+)
 
 User = get_user_model()
 
@@ -63,6 +67,19 @@ class LeaderboardApiTests(TestCase):
         response = self.client.post(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.data['success'])
+
+    def test_use_streak_freeze_updates_streak_and_is_idempotent(self):
+        url = reverse('leaderboard:use-streak-freeze')
+        streak = UserStreak.objects.get(user=self.user)
+
+        first_response = self.client.post(url)
+        second_response = self.client.post(url)
+
+        streak.refresh_from_db()
+        self.assertEqual(first_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(second_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(streak.is_frozen)
+        self.assertTrue(StreakFreeze.objects.filter(user=self.user).exists())
 
     def test_get_streak_history(self):
         url = reverse('leaderboard:get-streak-history')

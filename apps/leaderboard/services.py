@@ -5,6 +5,7 @@ Services layer for leaderboard operations.
 from datetime import timedelta
 from typing import List, Dict, Optional, Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import redis
 
@@ -159,19 +160,34 @@ class StreakService:
     @staticmethod
     def freeze_streak(user_id: int):
         """Use a streak freeze for the user."""
-        user = User.objects.get(id=user_id)
-        remaining = StreakFreeze.get_remaining_freezes(user)
-        
-        if remaining <= 0:
-            return {'success': False, 'message': 'No streak freezes available this month'}
-        
-        yesterday = timezone.now().date() - timedelta(days=1)
-        freeze, created = StreakFreeze.objects.get_or_create(user=user, used_for_date=yesterday)
-        
-        if not created:
-            return {'success': False, 'message': 'Streak freeze already used for this date'}
-        
-        return {'success': True, 'remaining_freezes': remaining - 1}
+        with transaction.atomic():
+            user = User.objects.select_for_update().get(id=user_id)
+            streak, _ = UserStreak.objects.select_for_update().get_or_create(
+                user=user,
+                defaults={'user_timezone': 'UTC'},
+            )
+
+            remaining = StreakFreeze.get_remaining_freezes(user)
+            if remaining <= 0:
+                return {'success': False, 'message': 'No streak freezes available this month'}
+
+            local_today = timezone.now().astimezone(
+                ZoneInfo(streak.user_timezone)
+            ).date()
+            yesterday = local_today - timedelta(days=1)
+
+            freeze, created = StreakFreeze.objects.get_or_create(
+                user=user,
+                used_for_date=yesterday,
+            )
+            if not created:
+                return {'success': False, 'message': 'Streak freeze already used for this date'}
+
+            streak.is_frozen = True
+            streak.frozen_until = local_today
+            streak.save(update_fields=['is_frozen', 'frozen_until'])
+
+            return {'success': True, 'remaining_freezes': remaining - 1}
     
     @staticmethod
     def get_streak_history(user_id: int, days: int = 30):

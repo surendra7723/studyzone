@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
 
@@ -575,3 +576,5 @@ class SoftDeleteAwareTokenObtainPairSerializer(TokenObtainPairSerializer):
 
 class SoftDeleteAwareTokenObtainPairView(TokenObtainPairView):
     serializer_class = SoftDeleteAwareTokenObtainPairSerializer
+    throttle_scope = "auth_login"
+    throttle_classes = (ScopedRateThrottle,)

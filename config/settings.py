@@ -49,14 +49,15 @@ AUTH_USER_MODEL = "user.User"
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv(
-    "SECRET_KEY",
-    "django-insecure-dev-only-studyzone-key-2026",
-)
 # SECURITY WARNING: don't run with debug turned on in production!
 # Must parse the string: a non-empty "False" env value is truthy in Python,
 # which would wrongly enable DEBUG and pull in dev-only apps below.
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured("SECRET_KEY is required when DEBUG=False.")
+    SECRET_KEY = "django-insecure-dev-only-studyzone-key-2026"
 
 
 ALLOWED_HOSTS = [
@@ -64,33 +65,41 @@ ALLOWED_HOSTS = [
     for host in os.getenv("ALLOWED_HOSTS", "").split(",")
     if host.strip()
 ]
+if not DEBUG and not ALLOWED_HOSTS:
+    raise ImproperlyConfigured("ALLOWED_HOSTS is required when DEBUG=False.")
 
 # Trust the TLS-terminating reverse proxy, otherwise request.is_secure() is
 # always False behind the load balancer.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-# Production-only transport/cookie hardening. Env-driven and opt-in
-# (default false) so that running the test suite with DEBUG=False does not
-# turn every request into a redirect. Both deploy targets set these to true:
-#   - render.yaml          (SECURE_SSL_REDIRECT, SECURE_HSTS_SECONDS, ...)
-#   - docker-compose.prod.yml (same keys, see compose environment block)
+# Production-only transport/cookie hardening. Secure values are the defaults
+# in production; deployments may explicitly opt out with environment variables.
+def env_bool(name, default):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.lower() == "true"
+
+
 if not DEBUG:
     SECURE_SSL_REDIRECT = (
-        os.getenv("SECURE_SSL_REDIRECT", "false").lower() == "true"
+        env_bool("SECURE_SSL_REDIRECT", True)
     )
-    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "0"))
+    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "31536000"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = (
-        os.getenv("SECURE_HSTS_INCLUDE_SUBDOMAINS", "false").lower() == "true"
+        env_bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", True)
     )
     SECURE_HSTS_PRELOAD = (
-        os.getenv("SECURE_HSTS_PRELOAD", "false").lower() == "true"
+        env_bool("SECURE_HSTS_PRELOAD", True)
     )
     SESSION_COOKIE_SECURE = (
-        os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
+        env_bool("SESSION_COOKIE_SECURE", True)
     )
     CSRF_COOKIE_SECURE = (
-        os.getenv("CSRF_COOKIE_SECURE", "false").lower() == "true"
+        env_bool("CSRF_COOKIE_SECURE", True)
     )
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
     X_FRAME_OPTIONS = os.getenv("X_FRAME_OPTIONS", "DENY")
 
 # Needed for form posts from a differently-hosted frontend.
@@ -99,6 +108,10 @@ CSRF_TRUSTED_ORIGINS = [
     for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+if not DEBUG and not CSRF_TRUSTED_ORIGINS:
+    raise ImproperlyConfigured(
+        "CSRF_TRUSTED_ORIGINS is required when DEBUG=False."
+    )
 
 # Debug toolbar configuration
 INTERNAL_IPS = [
@@ -117,6 +130,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "drf_spectacular",
     "django_filters",
     "storages",
@@ -220,6 +234,11 @@ REST_FRAMEWORK = {
         "user": os.getenv("DRF_THROTTLE_USER", "1000/hour"),
         "social_auth": os.getenv("DRF_THROTTLE_SOCIAL_AUTH", "10/hour"),
         "social_link": os.getenv("DRF_THROTTLE_SOCIAL_LINK", "30/hour"),
+        "auth_login": os.getenv("DRF_THROTTLE_AUTH_LOGIN", "5/minute"),
+        "auth_refresh": os.getenv("DRF_THROTTLE_AUTH_REFRESH", "10/minute"),
+        "auth_verify": os.getenv("DRF_THROTTLE_AUTH_VERIFY", "30/minute"),
+        "registration": os.getenv("DRF_THROTTLE_REGISTRATION", "5/hour"),
+        "verification": os.getenv("DRF_THROTTLE_VERIFICATION", "10/hour"),
     },
 }
 
@@ -230,7 +249,7 @@ SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
     "ROTATE_REFRESH_TOKENS": True,
-    "BLACKLIST_AFTER_ROTATION": False,
+    "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
 }
 

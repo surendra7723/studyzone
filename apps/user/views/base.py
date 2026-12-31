@@ -49,10 +49,18 @@ class UserViewSet(SoftDeleteMixin, viewsets.ViewSet):
             "linked_accounts",
             "unlink_linked_account",
         }
+        public_action_scopes = {
+            "create": "registration",
+            "verify_email": "verification",
+            "verify_phone": "verification",
+            "resend_email_verification": "verification",
+        }
         if self.action in social_auth_actions:
             self.throttle_scope = "social_auth"
         elif self.action in social_link_actions:
             self.throttle_scope = "social_link"
+        elif self.action in public_action_scopes:
+            self.throttle_scope = public_action_scopes[self.action]
         else:
             return super().get_throttles()
         return [ScopedRateThrottle()]
@@ -61,6 +69,7 @@ class UserViewSet(SoftDeleteMixin, viewsets.ViewSet):
         if self.action in {
             "create",
             "verify_email",
+            "verify_phone",
             "resend_email_verification",
             "auth_google",
             "auth_facebook",
