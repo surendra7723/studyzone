@@ -11,6 +11,8 @@ from core.permissions import IsAuthenticatedAndActive
 from rest_framework.response import Response
 
 from core.permissions import IsFriendOrSelf
+from core.serializers import validate_empty_input
+from core.views import StrictModelViewSet
 from .models import FriendRequest, FriendRequestStatus, Friendship, UserPresenceState
 from .serializers import (
     FriendRequestCreateSerializer,
@@ -32,7 +34,7 @@ from .services import (
     list=extend_schema(summary="List all friend requests", tags=["Social - Friends"]),
     create=extend_schema(summary="Send friend request", tags=["Social - Friends"]),
 )
-class FriendRequestViewSet(viewsets.ModelViewSet):
+class FriendRequestViewSet(StrictModelViewSet):
     """Manage friend requests with full CRUD operations."""
 
     serializer_class = FriendRequestSerializer
@@ -99,6 +101,7 @@ class FriendRequestViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def accept(self, request, pk=None):
         """Accept a friend request."""
+        validate_empty_input(request.data)
         friend_request = self.get_object()
         if friend_request.receiver != request.user:
             return Response(
@@ -120,6 +123,7 @@ class FriendRequestViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def decline(self, request, pk=None):
         """Decline a friend request."""
+        validate_empty_input(request.data)
         friend_request = self.get_object()
         if friend_request.receiver != request.user:
             return Response(
@@ -138,6 +142,7 @@ class FriendRequestViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
         """Cancel an outgoing friend request."""
+        validate_empty_input(request.data)
         friend_request = self.get_object()
         if friend_request.sender != request.user:
             return Response(

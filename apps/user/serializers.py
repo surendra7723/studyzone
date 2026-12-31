@@ -8,7 +8,11 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.throttling import ScopedRateThrottle
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import (
+    TokenObtainPairSerializer,
+    TokenRefreshSerializer,
+    TokenVerifySerializer,
+)
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from apps.user.utils import (
@@ -39,10 +43,15 @@ SOCIAL_PROVIDER_CHOICES = [
     SocialAccount.PROVIDER_FACEBOOK,
 ]
 
-from core.serializers import FieldRestrictedSerializer
+from core.serializers import (
+    FieldRestrictedSerializer,
+    StrictInputMixin,
+    StrictModelSerializer,
+    StrictSerializer,
+)
 
 
-class UserProfileSerializer(serializers.ModelSerializer):
+class UserProfileSerializer(StrictModelSerializer):
     class Meta:
         model = UserProfile
         fields = (
@@ -95,11 +104,16 @@ class UserSerializer(FieldRestrictedSerializer):
         return list(obj.social_accounts.values_list("provider", flat=True))
 
 
-class UserRegistrationSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True)
-    password_confirm = serializers.CharField(write_only=True)
-    email = serializers.EmailField(required=False, allow_blank=True)
-    phone_number = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+class UserRegistrationSerializer(StrictModelSerializer):
+    email = serializers.EmailField(required=False, allow_blank=True, max_length=254)
+    phone_number = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        max_length=15,
+    )
+    password = serializers.CharField(write_only=True, min_length=8, max_length=128)
+    password_confirm = serializers.CharField(write_only=True, min_length=8, max_length=128)
     verification_options = serializers.ChoiceField(
         choices=["email", "phone"],
         write_only=True,
@@ -190,8 +204,8 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         return user
 
 
-class VerifyEmailSerializer(serializers.Serializer):
-    token = serializers.CharField(write_only=True)
+class VerifyEmailSerializer(StrictSerializer):
+    token = serializers.CharField(write_only=True, max_length=256)
 
     default_error_messages = {
         "invalid": "Invalid or expired verification token.",
@@ -232,8 +246,8 @@ class VerifyEmailSerializer(serializers.Serializer):
 
         return user
 
-class VerifyPhoneSerializer(serializers.Serializer):
-    token = serializers.CharField(write_only=True)
+class VerifyPhoneSerializer(StrictSerializer):
+    token = serializers.CharField(write_only=True, max_length=256)
 
     default_error_messages = {
         "invalid": "Invalid or expired verification token.",
@@ -274,7 +288,7 @@ class VerifyPhoneSerializer(serializers.Serializer):
 
         return user
 
-class ResendEmailVerificationSerializer(serializers.Serializer):
+class ResendEmailVerificationSerializer(StrictSerializer):
     email = serializers.EmailField()
 
     def save(self):
@@ -303,7 +317,7 @@ class ResendEmailVerificationSerializer(serializers.Serializer):
         return user
 
 
-class SocialAccountSerializer(serializers.ModelSerializer):
+class SocialAccountSerializer(StrictModelSerializer):
     class Meta:
         model = SocialAccount
         fields = (
@@ -317,7 +331,7 @@ class SocialAccountSerializer(serializers.ModelSerializer):
         )
 
 
-class _BaseSocialAuthSerializer(serializers.Serializer):
+class _BaseSocialAuthSerializer(StrictSerializer):
     def _resolve_identity(self, validated_data):
         raise NotImplementedError
 
@@ -385,14 +399,14 @@ class _BaseSocialAuthSerializer(serializers.Serializer):
 
 
 class GoogleAuthSerializer(_BaseSocialAuthSerializer):
-    id_token = serializers.CharField(write_only=True)
+    id_token = serializers.CharField(write_only=True, max_length=8192)
 
     def _resolve_identity(self, validated_data):
         return _validate_google_identity_token(validated_data["id_token"])
 
 
 class FacebookAuthSerializer(_BaseSocialAuthSerializer):
-    access_token = serializers.CharField(write_only=True)
+    access_token = serializers.CharField(write_only=True, max_length=8192)
 
     def _resolve_identity(self, validated_data):
         return _validate_facebook_access_token(validated_data["access_token"])
@@ -404,8 +418,8 @@ SOCIAL_PROVIDER_VALIDATORS = {
 }
 
 
-class ConfirmSocialLinkSerializer(serializers.Serializer):
-    token = serializers.CharField(write_only=True)
+class ConfirmSocialLinkSerializer(StrictSerializer):
+    token = serializers.CharField(write_only=True, max_length=256)
 
     default_error_messages = {
         "invalid": "Invalid or expired social link confirmation token.",
@@ -475,10 +489,10 @@ class ConfirmSocialLinkSerializer(serializers.Serializer):
         }
 
 
-class LinkSocialAccountSerializer(serializers.Serializer):
+class LinkSocialAccountSerializer(StrictSerializer):
     provider = serializers.ChoiceField(choices=SOCIAL_PROVIDER_CHOICES)
-    id_token = serializers.CharField(required=False, allow_blank=True)
-    access_token = serializers.CharField(required=False, allow_blank=True)
+    id_token = serializers.CharField(required=False, allow_blank=True, max_length=8192)
+    access_token = serializers.CharField(required=False, allow_blank=True, max_length=8192)
 
     def validate(self, attrs):
         provider = attrs["provider"]
@@ -526,7 +540,7 @@ class LinkSocialAccountSerializer(serializers.Serializer):
         return social_account
 
 
-class UnlinkSocialAccountSerializer(serializers.Serializer):
+class UnlinkSocialAccountSerializer(StrictSerializer):
     provider = serializers.ChoiceField(choices=SOCIAL_PROVIDER_CHOICES)
 
     def save(self, user):
@@ -564,7 +578,7 @@ class UnlinkSocialAccountSerializer(serializers.Serializer):
         return None
 
 
-class SoftDeleteAwareTokenObtainPairSerializer(TokenObtainPairSerializer):
+class SoftDeleteAwareTokenObtainPairSerializer(StrictInputMixin, TokenObtainPairSerializer):
     def validate(self, attrs):
         data = super().validate(attrs)
         if self.user.is_deleted:
@@ -572,6 +586,14 @@ class SoftDeleteAwareTokenObtainPairSerializer(TokenObtainPairSerializer):
                 {"detail": "Your account has been deactivated."}
             )
         return data
+
+
+class StrictTokenRefreshSerializer(StrictInputMixin, TokenRefreshSerializer):
+    pass
+
+
+class StrictTokenVerifySerializer(StrictInputMixin, TokenVerifySerializer):
+    pass
 
 
 class SoftDeleteAwareTokenObtainPairView(TokenObtainPairView):

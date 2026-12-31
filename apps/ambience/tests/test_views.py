@@ -61,6 +61,14 @@ class AmbienceViewTests(APITestCase):
         self.assertIn("results", response.data)
         self.assertEqual(len(response.data["results"]), 20)
 
+    def test_track_list_accepts_pagination_query_parameters(self):
+        response = self.client.get(
+            reverse("ambience:track-list"), {"page": 1, "page_size": 1}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data["results"]), 1)
+
     def test_track_filter_requires_valid_category(self):
         response = self.client.get(
             reverse("ambience:track-list"), {"category": 9999}

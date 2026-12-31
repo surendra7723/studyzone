@@ -1,14 +1,49 @@
+from collections.abc import Mapping
+
 from rest_framework import serializers
 
 
-class BaseModelSerializer(serializers.ModelSerializer):
+class StrictInputMixin:
+    """Reject undeclared keys instead of silently ignoring invalid input."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, Mapping):
+            unknown_fields = set(data) - set(self.fields)
+            if unknown_fields:
+                raise serializers.ValidationError(
+                    {
+                        field: ["Unknown field."]
+                        for field in sorted(unknown_fields)
+                    }
+                )
+        return super().to_internal_value(data)
+
+
+class StrictSerializer(StrictInputMixin, serializers.Serializer):
+    """Serializer base class that rejects undeclared input fields."""
+
+
+class EmptyInputSerializer(StrictSerializer):
+    """Require an empty object for actions that do not accept request fields."""
+
+
+def validate_empty_input(data):
+    serializer = EmptyInputSerializer(data=data)
+    serializer.is_valid(raise_exception=True)
+
+
+class StrictModelSerializer(StrictInputMixin, serializers.ModelSerializer):
+    """Model serializer base class that rejects undeclared input fields."""
+
+
+class BaseModelSerializer(StrictModelSerializer):
     """Base serializer for feature apps."""
 
     created_at = serializers.DateTimeField(read_only=True)
     updated_at = serializers.DateTimeField(read_only=True)
 
 
-class DynamicFieldsModelSerializer(serializers.ModelSerializer):
+class DynamicFieldsModelSerializer(StrictModelSerializer):
     """
     A ModelSerializer that takes an additional `fields` argument that
     controls which fields should be displayed.
@@ -25,7 +60,7 @@ class DynamicFieldsModelSerializer(serializers.ModelSerializer):
                 self.fields.pop(field_name)
 
 
-class FieldRestrictedSerializer(serializers.ModelSerializer):
+class FieldRestrictedSerializer(StrictModelSerializer):
     restricted_fields = ()
 
     def to_representation(self, instance):

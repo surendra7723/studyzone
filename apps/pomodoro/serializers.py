@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from core.serializers import StrictModelSerializer
 from .models import PomodoroSession, TaskSession, Goal
 
 POMODORO_SESSION_SERVER_MANAGED_FIELDS = (
@@ -11,7 +12,7 @@ POMODORO_SESSION_SERVER_MANAGED_FIELDS = (
 )
 
 
-class PomodoroSessionSerializer(serializers.ModelSerializer):
+class PomodoroSessionSerializer(StrictModelSerializer):
     class Meta:
         model = PomodoroSession
         fields = (
@@ -37,7 +38,7 @@ class PomodoroSessionSerializer(serializers.ModelSerializer):
         return attrs
 
 
-class TaskSessionSerializer(serializers.ModelSerializer):
+class TaskSessionSerializer(StrictModelSerializer):
     class Meta:
         model = TaskSession
         fields = ("id", "task", "pomodoro_session", "duration_minutes")
@@ -54,7 +55,7 @@ class TaskSessionSerializer(serializers.ModelSerializer):
         return attrs
 
 
-class GoalSerializer(serializers.ModelSerializer):
+class GoalSerializer(StrictModelSerializer):
     class Meta:
         model = Goal
         fields = ("id", "user", "title", "description", "target_date", "is_completed")

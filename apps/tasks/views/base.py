@@ -2,6 +2,7 @@
 Task management views with full CRUD operations.
 """
 from django.utils import timezone
+from django.db.models import Count, Q
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter
 from rest_framework import filters, status
@@ -11,6 +12,7 @@ from rest_framework.response import Response
 
 from core.views import UserScopedViewSet, BulkOperationsViewSet
 from core.permissions import IsAuthenticatedAndActive, IsOwnerOrReadOnly
+from core.serializers import validate_empty_input
 from ..models import Task, Category
 from ..serializers import TaskSerializer, CategorySerializer
 
@@ -54,6 +56,7 @@ class TaskViewSet(BulkOperationsViewSet):
     @action(detail=True, methods=['post'])
     def complete(self, request, pk=None):
         """Mark a task as completed."""
+        validate_empty_input(request.data)
         task = self.get_object()
         task.is_completed = True
         task.save()
@@ -64,6 +67,7 @@ class TaskViewSet(BulkOperationsViewSet):
     @action(detail=True, methods=['post'])
     def uncomplete(self, request, pk=None):
         """Mark a task as incomplete."""
+        validate_empty_input(request.data)
         task = self.get_object()
         task.is_completed = False
         task.save()
@@ -104,7 +108,11 @@ class TaskViewSet(BulkOperationsViewSet):
 class CategoryViewSet(UserScopedViewSet):
     """Manage task categories."""
     
-    queryset = Category.objects.all()
+    queryset = Category.objects.annotate(
+        tasks_total_count=Count('tasks'),
+        tasks_completed_count=Count('tasks', filter=Q(tasks__is_completed=True)),
+        tasks_pending_count=Count('tasks', filter=Q(tasks__is_completed=False)),
+    )
     serializer_class = CategorySerializer
     permission_classes = [IsAuthenticatedAndActive, IsOwnerOrReadOnly]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -117,16 +125,12 @@ class CategoryViewSet(UserScopedViewSet):
     def task_count(self, request, pk=None):
         """Get the number of tasks in this category."""
         category = self.get_object()
-        total = category.tasks.count()
-        completed = category.tasks.filter(is_completed=True).count()
-        pending = category.tasks.filter(is_completed=False).count()
-        
         return Response({
             'category_id': category.id,
             'category_name': category.name,
-            'total_tasks': total,
-            'completed_tasks': completed,
-            'pending_tasks': pending,
+            'total_tasks': category.tasks_total_count,
+            'completed_tasks': category.tasks_completed_count,
+            'pending_tasks': category.tasks_pending_count,
         })
 
 

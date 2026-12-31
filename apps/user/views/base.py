@@ -1,5 +1,6 @@
 """User management views - Phase 4 Refactored."""
 from django.contrib.auth import get_user_model
+from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiExample, OpenApiParameter
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -9,6 +10,8 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from core.mixins import SoftDeleteMixin
 from core.permissions import IsAuthenticatedAndActive, IsOwnerOrReadOnly
+from core.serializers import validate_empty_input
+from core.views import StrictModelViewSet
 from ..models import UserProfile
 from ..serializers import (
     ConfirmSocialLinkSerializer,
@@ -96,8 +99,8 @@ class UserViewSet(SoftDeleteMixin, viewsets.ViewSet):
     @action(detail=False, methods=["get", "post"], permission_classes=[AllowAny], url_path="verify-email")
     def verify_email(self, request):
         """Verify email with token."""
-        token = request.data.get("token") if request.method == "POST" else request.query_params.get("token")
-        serializer = VerifyEmailSerializer(data={"token": token})
+        data = request.data if request.method == "POST" else request.query_params
+        serializer = VerifyEmailSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         return Response({"detail": "Email verified successfully.", "user": UserSerializer(user, context={"request": request}).data}, status=status.HTTP_200_OK)
@@ -106,8 +109,8 @@ class UserViewSet(SoftDeleteMixin, viewsets.ViewSet):
     @action(detail=False, methods=["get", "post"], permission_classes=[AllowAny], url_path="verify-phone")
     def verify_phone(self, request):
         """Verify phone with SMS code."""
-        token = request.data.get("token") if request.method == "POST" else request.query_params.get("token")
-        serializer = VerifyPhoneSerializer(data={"token": token})
+        data = request.data if request.method == "POST" else request.query_params
+        serializer = VerifyPhoneSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         return Response({"detail": "Phone verified successfully.", "user": UserSerializer(user, context={"request": request}).data}, status=status.HTTP_200_OK)
@@ -141,8 +144,8 @@ class UserViewSet(SoftDeleteMixin, viewsets.ViewSet):
     @action(detail=False, methods=["get", "post"], permission_classes=[AllowAny], url_path="confirm-social-link")
     def confirm_social_link(self, request):
         """Confirm social account linking."""
-        token = request.data.get("token") if request.method == "POST" else request.query_params.get("token")
-        serializer = ConfirmSocialLinkSerializer(data={"token": token})
+        data = request.data if request.method == "POST" else request.query_params
+        serializer = ConfirmSocialLinkSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         result = serializer.save()
         return Response(result, status=status.HTTP_200_OK)
@@ -176,6 +179,7 @@ class UserViewSet(SoftDeleteMixin, viewsets.ViewSet):
     @action(detail=False, methods=["delete"], url_path=r"linked-accounts/(?P<provider>[^/.]+)")
     def unlink_linked_account(self, request, provider=None):
         """Unlink a social account."""
+        validate_empty_input(request.data)
         serializer = UnlinkSocialAccountSerializer(data={"provider": provider})
         serializer.is_valid(raise_exception=True)
         serializer.save(user=request.user)
@@ -205,7 +209,7 @@ class AdminUserViewSet(SoftDeleteMixin, viewsets.ViewSet):
 
     def retrieve(self, request, pk=None):
         """Retrieve a specific user."""
-        user = self.get_queryset().get(pk=pk)
+        user = get_object_or_404(self.get_queryset(), pk=pk)
         serializer = UserSerializer(user, context={"request": request})
         return Response(serializer.data)
 
@@ -218,16 +222,16 @@ class AdminUserViewSet(SoftDeleteMixin, viewsets.ViewSet):
 
     def destroy(self, request, pk=None):
         """Soft delete a user."""
-        user = self.get_queryset().get(pk=pk)
+        validate_empty_input(request.data)
+        user = get_object_or_404(self.get_queryset(), pk=pk)
         self.perform_destroy(user)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"], url_path="restore")
     def restore(self, request, pk=None):
         """Restore a soft-deleted user."""
-        user = self.queryset.filter(pk=pk, is_deleted=True).first()
-        if not user:
-            return Response(status=status.HTTP_404_NOT_FOUND)
+        validate_empty_input(request.data)
+        user = get_object_or_404(self.queryset, pk=pk, is_deleted=True)
         user.is_deleted = False
         user.save()
         return Response(UserSerializer(user, context={"request": request}).data)
@@ -243,7 +247,7 @@ class AdminUserViewSet(SoftDeleteMixin, viewsets.ViewSet):
 )
 
 
-class UserProfileViewSet(viewsets.ModelViewSet):
+class UserProfileViewSet(StrictModelViewSet):
     """ViewSet for managing user profiles."""
     queryset = UserProfile.objects.select_related("user").all()
     serializer_class = UserProfileSerializer

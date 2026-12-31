@@ -3,6 +3,7 @@ from typing import Optional
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 from rest_framework import serializers
+from core.serializers import StrictModelSerializer, StrictSerializer
 
 from .models import FriendRequest, FriendRequestStatus, Friendship, UserPresenceState
 from .services import get_friend_user_ids, get_online_friend_ids
@@ -10,7 +11,7 @@ from .services import get_friend_user_ids, get_online_friend_ids
 User = get_user_model()
 
 
-class SocialUserSummarySerializer(serializers.ModelSerializer):
+class SocialUserSummarySerializer(StrictModelSerializer):
     avatar_url = serializers.SerializerMethodField()
     is_online = serializers.SerializerMethodField()
     last_seen = serializers.SerializerMethodField()
@@ -35,7 +36,7 @@ class SocialUserSummarySerializer(serializers.ModelSerializer):
         return presence.last_seen if presence else None
 
 
-class FriendshipSerializer(serializers.ModelSerializer):
+class FriendshipSerializer(StrictModelSerializer):
     friend = serializers.SerializerMethodField()
 
     class Meta:
@@ -47,7 +48,7 @@ class FriendshipSerializer(serializers.ModelSerializer):
         return SocialUserSummarySerializer(obj.other_user(request_user), context=self.context).data
 
 
-class FriendRequestSerializer(serializers.ModelSerializer):
+class FriendRequestSerializer(StrictModelSerializer):
     sender = SocialUserSummarySerializer(read_only=True)
     receiver = SocialUserSummarySerializer(read_only=True)
 
@@ -65,9 +66,14 @@ class FriendRequestSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class FriendRequestCreateSerializer(serializers.Serializer):
-    receiver_id = serializers.IntegerField(required=False)
-    receiver_username = serializers.CharField(required=False, allow_blank=False)
+class FriendRequestCreateSerializer(StrictSerializer):
+    receiver_id = serializers.IntegerField(required=False, min_value=1)
+    receiver_username = serializers.CharField(
+        required=False,
+        allow_blank=False,
+        max_length=150,
+        trim_whitespace=True,
+    )
 
     def validate(self, attrs):
         request_user = self.context["request"].user
@@ -78,6 +84,10 @@ class FriendRequestCreateSerializer(serializers.Serializer):
         if receiver_id is None and not receiver_username:
             raise serializers.ValidationError(
                 {"receiver": "Provide receiver_id or receiver_username."}
+            )
+        if receiver_id is not None and receiver_username:
+            raise serializers.ValidationError(
+                {"receiver": "Provide either receiver_id or receiver_username, not both."}
             )
 
         if receiver_id is not None:
@@ -113,7 +123,7 @@ class FriendRequestCreateSerializer(serializers.Serializer):
         return friend_request
 
 
-class PresenceSnapshotSerializer(serializers.ModelSerializer):
+class PresenceSnapshotSerializer(StrictModelSerializer):
     user = SocialUserSummarySerializer(read_only=True)
 
     class Meta:

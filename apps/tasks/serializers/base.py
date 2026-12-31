@@ -1,11 +1,12 @@
 from typing import Optional
 from django.utils import timezone
 from rest_framework import serializers
+from core.serializers import StrictModelSerializer
 
 from ..models import Task, Category
 
 
-class CategorySerializer(serializers.ModelSerializer):
+class CategorySerializer(StrictModelSerializer):
     """Serializer for Category model."""
     
     task_count = serializers.SerializerMethodField()
@@ -17,7 +18,10 @@ class CategorySerializer(serializers.ModelSerializer):
     
     def get_task_count(self, obj: Category) -> int:
         """Get the number of tasks in this category."""
-        return obj.tasks.count() if hasattr(obj, 'tasks') else 0
+        annotated_count = getattr(obj, 'tasks_total_count', None)
+        if annotated_count is not None:
+            return annotated_count
+        return obj.tasks.count()
     
     def validate_name(self, value):
         """Validate category name."""
@@ -34,7 +38,7 @@ class CategorySerializer(serializers.ModelSerializer):
         return value.strip()
 
 
-class TaskSerializer(serializers.ModelSerializer):
+class TaskSerializer(StrictModelSerializer):
     """Serializer for Task model."""
     
     category_name = serializers.CharField(source='category.name', read_only=True)

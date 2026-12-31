@@ -34,6 +34,14 @@ class LeaderboardApiTests(TestCase):
         response = self.client.get(url, {'type': 'invalid'})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_get_leaderboard_rejects_unknown_query_fields(self):
+        response = self.client.get(
+            reverse('leaderboard:get-leaderboard'), {'unexpected': 'value'}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('unexpected', response.data['errors'])
+
     def test_get_leaderboard_rejects_invalid_pagination(self):
         url = reverse('leaderboard:get-leaderboard')
 
@@ -106,6 +114,18 @@ class LeaderboardApiTests(TestCase):
         response = self.client.put(url, {'timezone': 'America/New_York'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['timezone'], 'America/New_York')
+
+    def test_update_user_timezone_rejects_invalid_shapes_and_fields(self):
+        url = reverse('leaderboard:update-user-timezone')
+        for payload in (
+            ["not-an-object"],
+            {"timezone": "Invalid/Timezone"},
+            {"timezone": "UTC", "unexpected": True},
+        ):
+            with self.subTest(payload=payload):
+                response = self.client.put(url, payload, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("error", response.data)
 
 
 class LeaderboardUnauthenticatedTests(TestCase):

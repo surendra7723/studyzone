@@ -1,12 +1,30 @@
 
-from rest_framework import viewsets, status
+from django.db import transaction
+from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from ..mixins import UserFilterMixin, SoftDeleteMixin, TimestampMixin
+from ..serializers import StrictSerializer, validate_empty_input
 
 
-class UserScopedViewSet(UserFilterMixin, TimestampMixin, viewsets.ModelViewSet):
+class BulkDeleteSerializer(StrictSerializer):
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+    )
+
+
+class StrictModelViewSet(viewsets.ModelViewSet):
+    """Model viewset that rejects unexpected bodies on delete requests."""
+
+    def destroy(self, request, *args, **kwargs):
+        validate_empty_input(request.data)
+        return super().destroy(request, *args, **kwargs)
+
+
+class UserScopedViewSet(UserFilterMixin, TimestampMixin, StrictModelViewSet):
     """
     ViewSet that automatically filters by user and handles timestamps.
     
@@ -22,7 +40,7 @@ class UserScopedViewSet(UserFilterMixin, TimestampMixin, viewsets.ModelViewSet):
     pass
 
 
-class SoftDeleteViewSet(SoftDeleteMixin, UserFilterMixin, viewsets.ModelViewSet):
+class SoftDeleteViewSet(SoftDeleteMixin, UserFilterMixin, StrictModelViewSet):
     """
     ViewSet with soft delete capability.
     
@@ -37,7 +55,7 @@ class SoftDeleteViewSet(SoftDeleteMixin, UserFilterMixin, viewsets.ModelViewSet)
     pass
 
 
-class BulkOperationsViewSet(UserFilterMixin, viewsets.ModelViewSet):
+class BulkOperationsViewSet(UserFilterMixin, StrictModelViewSet):
     """
     ViewSet with bulk create, update, and delete operations.
     
@@ -81,31 +99,39 @@ class BulkOperationsViewSet(UserFilterMixin, viewsets.ModelViewSet):
             ]
         """
         if not isinstance(request.data, list):
-            return Response(
-                {"detail": "Expected a list of items."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise ValidationError({"detail": "Expected a list of items."})
+
+        validated_items = []
+        for item_data in request.data:
+            if not isinstance(item_data, dict):
+                raise ValidationError({"detail": "Each item must be an object."})
+
+            item_id = item_data.get("id")
+            if (
+                isinstance(item_id, bool)
+                or not isinstance(item_id, int)
+                or item_id < 1
+            ):
+                raise ValidationError(
+                    {"detail": "Each item must include a positive integer 'id'."}
+                )
+            validated_items.append((item_data, item_id))
 
         updated_items = []
-        for item_data in request.data:
-            if "id" not in item_data:
-                return Response(
-                    {"detail": "Each item must include an 'id' field."},
-                    status=status.HTTP_400_BAD_REQUEST,
+        with transaction.atomic():
+            for item_data, item_id in validated_items:
+                instance = self.get_queryset().filter(id=item_id).first()
+                if not instance:
+                    continue
+
+                self.check_object_permissions(request, instance)
+
+                serializer = self.get_serializer(
+                    instance, data=item_data, partial=True
                 )
-
-            instance = self.get_queryset().filter(id=item_data["id"]).first()
-            if not instance:
-                continue
-
-            self.check_object_permissions(request, instance)
-
-            serializer = self.get_serializer(
-                instance, data=item_data, partial=True
-            )
-            serializer.is_valid(raise_exception=True)
-            serializer.save()
-            updated_items.append(serializer.data)
+                serializer.is_valid(raise_exception=True)
+                serializer.save()
+                updated_items.append(serializer.data)
 
         return Response(updated_items, status=status.HTTP_200_OK)
 
@@ -120,13 +146,17 @@ class BulkOperationsViewSet(UserFilterMixin, viewsets.ModelViewSet):
             DELETE /api/tasks/bulk-delete/
             {"ids": [1, 2, 3, 4, 5]}
         """
-        ids = request.data.get("ids", [])
-        if not isinstance(ids, list):
+        serializer = BulkDeleteSerializer(data=request.data)
+        if not serializer.is_valid():
             return Response(
-                {"detail": "Expected 'ids' to be a list."},
+                {
+                    "detail": "Expected 'ids' to be a list of positive integers.",
+                    "errors": serializer.errors,
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        ids = serializer.validated_data.get("ids", [])
         queryset = self.get_queryset().filter(id__in=ids)
         for instance in queryset:
             self.check_object_permissions(request, instance)

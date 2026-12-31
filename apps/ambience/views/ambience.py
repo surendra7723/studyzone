@@ -5,7 +5,12 @@ from core.mixins import PaginationMixin
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
 from ..models import AmbienceTrack, Category, Soundscape
-from ..serializers import AmbienceCategorySerializer, AmbienceTrackSerializer, SoundscapeSerializer
+from ..serializers import (
+    AmbienceCategorySerializer,
+    AmbienceTrackQuerySerializer,
+    AmbienceTrackSerializer,
+    SoundscapeSerializer,
+)
 
 
 @extend_schema(
@@ -28,7 +33,9 @@ class AmbienceTrackListView(PaginationMixin, ListAPIView):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        category = self.request.query_params.get("category")
+        serializer = AmbienceTrackQuerySerializer(data=self.request.query_params)
+        serializer.is_valid(raise_exception=True)
+        category = serializer.validated_data.get("category")
         if category:
             queryset = queryset.filter(category__name__iexact=category)
         return queryset

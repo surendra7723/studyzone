@@ -3,6 +3,7 @@ from .generic import (
     UserScopedViewSet,
     SoftDeleteViewSet,
     BulkOperationsViewSet,
+    StrictModelViewSet,
 )
 
 __all__ = [
@@ -10,4 +11,5 @@ __all__ = [
     "UserScopedViewSet",
     "SoftDeleteViewSet",
     "BulkOperationsViewSet",
+    "StrictModelViewSet",
 ]

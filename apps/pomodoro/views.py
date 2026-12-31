@@ -2,7 +2,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.db.models import Count, Q, Sum
-from rest_framework import serializers, viewsets
+from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.views import APIView
@@ -13,9 +13,10 @@ from drf_spectacular.utils import (
     OpenApiParameter,
 )
 
-from core.views import UserScopedViewSet
+from core.views import StrictModelViewSet, UserScopedViewSet
 from core.permissions import IsAuthenticatedAndActive
 from core.mixins import PaginationMixin
+from core.serializers import StrictSerializer, validate_empty_input
 from apps.tasks.models import Task
 from apps.tasks.serializers import TaskSerializer
 from .models import PomodoroSession, TaskSession, Goal
@@ -24,6 +25,10 @@ from .serializers import (
     TaskSessionSerializer,
     GoalSerializer,
 )
+
+
+class TaskSessionSummaryQuerySerializer(StrictSerializer):
+    task = serializers.IntegerField(min_value=1)
 
 
 @extend_schema_view(
@@ -67,6 +72,7 @@ class PomodoroSessionViewSet(UserScopedViewSet):
     @action(detail=True, methods=["post"])
     @transaction.atomic
     def complete(self, request, pk=None):
+        validate_empty_input(request.data)
         session = get_object_or_404(
             self.filter_queryset(self.get_queryset()).select_for_update(),
             pk=pk,
@@ -162,6 +168,7 @@ class GoalViewSet(PaginationMixin, UserScopedViewSet):
     )
     @action(detail=True, methods=["post"])
     def toggle(self, request, pk=None):
+        validate_empty_input(request.data)
         goal = self.get_object()
         goal.is_completed = not goal.is_completed
         goal.save()
@@ -209,7 +216,7 @@ class GoalViewSet(PaginationMixin, UserScopedViewSet):
         )
 
 
-class TaskSessionViewSet(viewsets.ModelViewSet):
+class TaskSessionViewSet(StrictModelViewSet):
     queryset = TaskSession.objects.select_related(
         "task",
         "pomodoro_session",
@@ -230,9 +237,11 @@ class TaskSessionViewSet(viewsets.ModelViewSet):
     )
     @action(detail=False, methods=["get"])
     def summary(self, request):
-        task_id = request.query_params.get("task")
-        if not task_id:
-            raise serializers.ValidationError({"task": "This query parameter is required."})
+        query_serializer = TaskSessionSummaryQuerySerializer(
+            data=request.query_params
+        )
+        query_serializer.is_valid(raise_exception=True)
+        task_id = query_serializer.validated_data["task"]
 
         task = get_object_or_404(Task, pk=task_id, user=request.user)
         sessions = TaskSession.objects.filter(

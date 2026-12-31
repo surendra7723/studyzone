@@ -15,12 +15,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.permissions import IsAuthenticatedAndActive, IsOwnerOrReadOnly
+from core.serializers import validate_empty_input
 from core.views.generic import UserScopedViewSet
 
 from .models import SearchHistory, WordEntry
 from .serializers import (
     DictionaryResponseSerializer,
+    DictionaryLookupPathSerializer,
     SearchHistorySerializer,
+    BulkToggleEntryTypeSerializer,
     WordEntryCreateSerializer,
     WordEntrySerializer,
     WordEntryUpdateSerializer,
@@ -46,6 +49,9 @@ class DictionaryLookupView(APIView):
 
     def get(self, request, word):
         """Fetch and normalize the external dictionary payload for a word."""
+        path_serializer = DictionaryLookupPathSerializer(data={"word": word})
+        path_serializer.is_valid(raise_exception=True)
+        word = path_serializer.validated_data["word"]
         payload = ExternalDictionaryService.fetch_word_data(word)
 
         if not isinstance(payload, list) or not payload:
@@ -110,6 +116,7 @@ class SearchHistoryViewSet(UserScopedViewSet):
     @action(detail=False, methods=['delete'], url_path='clear')
     def clear_history(self, request):
         """Clear all search history for the current user."""
+        validate_empty_input(request.data)
         count, _ = self.get_queryset().delete()
         return Response(
             {'detail': f'Successfully cleared {count} history entries.'},
@@ -242,6 +249,7 @@ class WordEntryViewSet(UserScopedViewSet):
     @action(detail=True, methods=['post'], url_path='review')
     def mark_reviewed(self, request, pk=None):
         """Mark a word entry as reviewed (update last_reviewed_at)."""
+        validate_empty_input(request.data)
         entry = self.get_object()
         entry.last_reviewed_at = timezone.now()
         entry.save(update_fields=['last_reviewed_at'])
@@ -265,21 +273,24 @@ class WordEntryViewSet(UserScopedViewSet):
     @action(detail=False, methods=['post'], url_path='bulk-toggle')
     def bulk_toggle_type(self, request):
         """Bulk update entry types (note <-> bookmark)."""
-        ids = request.data.get('ids', [])
-        new_type = request.data.get('entry_type')
-
-        if not ids or not isinstance(ids, list):
+        serializer = BulkToggleEntryTypeSerializer(data=request.data)
+        if not serializer.is_valid():
+            if "ids" in serializer.errors:
+                detail = "Expected a non-empty list of positive integer IDs."
+            elif "entry_type" in serializer.errors:
+                detail = (
+                    "Invalid entry_type. Must be one of: "
+                    f"{WordEntry.EntryType.values}"
+                )
+            else:
+                detail = "Request contains unsupported fields."
             return Response(
-                {'detail': 'Expected a list of IDs.'},
-                status=status.HTTP_400_BAD_REQUEST
+                {"detail": detail, "errors": serializer.errors},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if new_type not in WordEntry.EntryType.values:
-            return Response(
-                {'detail': f'Invalid entry_type. Must be one of: {WordEntry.EntryType.values}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
+        ids = serializer.validated_data["ids"]
+        new_type = serializer.validated_data["entry_type"]
         queryset = self.get_queryset().filter(id__in=ids)
         updated = queryset.update(entry_type=new_type)
 

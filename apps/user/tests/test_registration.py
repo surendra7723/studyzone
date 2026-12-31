@@ -1,4 +1,5 @@
 from django.core import mail
+from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
@@ -10,6 +11,9 @@ from ..models import SocialAccount, SocialLinkIntent, User, VerificationToken
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class UserRegistrationApiTests(APITestCase):
+	def setUp(self):
+		cache.clear()
+
 	def test_register_with_email_only(self):
 		if hasattr(mail, "outbox"):
 			del mail.outbox[:]
@@ -169,6 +173,38 @@ class UserRegistrationApiTests(APITestCase):
 
 		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 		self.assertEqual(User.objects.count(), 0)
+
+	def test_register_rejects_unknown_fields(self):
+		response = self.client.post(
+			reverse("users-list"),
+			{
+				"username": "unknown-field-user",
+				"email": "unknown@example.com",
+				"password": "StrongPass123!",
+				"password_confirm": "StrongPass123!",
+				"unexpected": "value",
+			},
+			format="json",
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn("unexpected", response.data["errors"])
+		self.assertFalse(User.objects.filter(username="unknown-field-user").exists())
+
+	def test_register_rejects_short_password(self):
+		response = self.client.post(
+			reverse("users-list"),
+			{
+				"username": "short-password-user",
+				"email": "short@example.com",
+				"password": "short",
+				"password_confirm": "short",
+			},
+			format="json",
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertFalse(User.objects.filter(username="short-password-user").exists())
 
 	def test_register_rejects_invalid_phone_format(self):
 		response = self.client.post(

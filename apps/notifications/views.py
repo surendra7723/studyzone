@@ -2,11 +2,12 @@ from rest_framework import permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.viewsets import ModelViewSet
 from django_filters.rest_framework import DjangoFilterBackend
 
 from core.mixins import SoftDeleteMixin, PaginationMixin, UserFilterMixin
 from core.permissions import IsOwnerOrReadOnly
+from core.serializers import validate_empty_input
+from core.views import StrictModelViewSet
 from drf_spectacular.utils import (
     extend_schema,
     extend_schema_view,
@@ -14,7 +15,12 @@ from drf_spectacular.utils import (
 )
 
 from .models import Notification, PushSubscription
-from .serializers import NotificationSerializer, PushSubscriptionSerializer
+from .serializers import (
+    BulkNotificationReadSerializer,
+    NotificationSerializer,
+    PushSubscriptionDeleteSerializer,
+    PushSubscriptionSerializer,
+)
 
 
 @extend_schema_view(
@@ -63,7 +69,7 @@ from .serializers import NotificationSerializer, PushSubscriptionSerializer
         tags=["Notifications"],
     ),
 )
-class NotificationViewSet(SoftDeleteMixin, PaginationMixin, UserFilterMixin, ModelViewSet):
+class NotificationViewSet(SoftDeleteMixin, PaginationMixin, UserFilterMixin, StrictModelViewSet):
     queryset = Notification.objects.all()
     serializer_class = NotificationSerializer
     permission_classes = [IsOwnerOrReadOnly]
@@ -80,6 +86,7 @@ class NotificationViewSet(SoftDeleteMixin, PaginationMixin, UserFilterMixin, Mod
     )
     @action(detail=True, methods=["post"], url_path="mark-read")
     def mark_read(self, request, pk=None):
+        validate_empty_input(request.data)
         notification = self.get_object()
         notification.read = True
         notification.save()
@@ -92,6 +99,7 @@ class NotificationViewSet(SoftDeleteMixin, PaginationMixin, UserFilterMixin, Mod
     )
     @action(detail=False, methods=["post"], url_path="mark-all-read")
     def mark_all_read(self, request):
+        validate_empty_input(request.data)
         updated = Notification.objects.filter(
             recipient=request.user, read=False, is_deleted=False
         ).update(read=True)
@@ -118,14 +126,19 @@ class NotificationViewSet(SoftDeleteMixin, PaginationMixin, UserFilterMixin, Mod
     )
     @action(detail=False, methods=["post"], url_path="bulk-mark-read")
     def bulk_mark_read(self, request):
-        ids = request.data.get("ids", [])
-        if not isinstance(ids, list):
+        serializer = BulkNotificationReadSerializer(data=request.data)
+        if not serializer.is_valid():
             return Response(
-                {"detail": "Expected 'ids' to be a list."},
+                {
+                    "detail": "Expected 'ids' to be a list of positive integers.",
+                    "errors": serializer.errors,
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         updated = Notification.objects.filter(
-            recipient=request.user, id__in=ids, is_deleted=False
+            recipient=request.user,
+            id__in=serializer.validated_data["ids"],
+            is_deleted=False,
         ).update(read=True)
         return Response({"updated": updated})
 
@@ -165,13 +178,17 @@ class PushSubscriptionView(APIView):
         responses={status.HTTP_204_NO_CONTENT: None},
     )
     def delete(self, request):
-        endpoint = request.data.get("endpoint")
-        if not endpoint:
+        serializer = PushSubscriptionDeleteSerializer(data=request.data)
+        if not serializer.is_valid():
             return Response(
-                {"detail": "Expected 'endpoint' in request body."},
+                {
+                    "detail": "Expected a valid 'endpoint' URL in request body.",
+                    "errors": serializer.errors,
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         PushSubscription.objects.filter(
-            user=request.user, endpoint=endpoint
+            user=request.user,
+            endpoint=serializer.validated_data["endpoint"],
         ).update(is_active=False)
         return Response(status=status.HTTP_204_NO_CONTENT)

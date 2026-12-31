@@ -176,6 +176,21 @@ class NotificationApiTests(APITestCase):
         self.assertTrue(n1.read)
         self.assertTrue(n2.read)
 
+    def test_bulk_mark_as_read_rejects_invalid_ids(self):
+        notification = Notification.objects.create(
+            recipient=self.user, actor=self.actor, verb="first", read=False
+        )
+
+        response = self.client.post(
+            reverse("notifications:notification-bulk-mark-read"),
+            {"ids": [notification.id, "invalid"]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        notification.refresh_from_db()
+        self.assertFalse(notification.read)
+
     def test_notification_pagination(self):
         for i in range(25):
             Notification.objects.create(

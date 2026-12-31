@@ -52,6 +52,26 @@ class SocialFriendRequestApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_rejects_multiple_recipient_identifiers(self):
+        response = self.client.post(
+            reverse("social:friend-request-list"),
+            {"receiver_id": self.receiver.id, "receiver_username": self.receiver.username},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(FriendRequest.objects.count(), 0)
+
+    def test_rejects_undeclared_friend_request_fields(self):
+        response = self.client.post(
+            reverse("social:friend-request-list"),
+            {"receiver_username": self.receiver.username, "unexpected": True},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(FriendRequest.objects.count(), 0)
+
 
 @override_settings(CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}})
 class SocialPresenceApiTests(APITestCase):

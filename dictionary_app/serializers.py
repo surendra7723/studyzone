@@ -1,6 +1,7 @@
 """Serializers for the dictionary app."""
 
 from rest_framework import serializers
+from core.serializers import StrictModelSerializer, StrictSerializer
 
 from .models import SearchHistory, WordEntry
 
@@ -27,6 +28,10 @@ class DictionaryResponseSerializer(serializers.Serializer):
     meanings = DictionaryMeaningSerializer(many=True, required=False)
 
 
+class DictionaryLookupPathSerializer(StrictSerializer):
+    word = serializers.CharField(max_length=255, trim_whitespace=True)
+
+
 class SearchHistorySerializer(serializers.ModelSerializer):
     """Serializer for search history entries."""
 
@@ -36,7 +41,7 @@ class SearchHistorySerializer(serializers.ModelSerializer):
         read_only_fields = fields  # History is append-only
 
 
-class WordEntrySerializer(serializers.ModelSerializer):
+class WordEntrySerializer(StrictModelSerializer):
     """Serializer for user word entries (notes/bookmarks)."""
 
     class Meta:
@@ -87,7 +92,7 @@ class WordEntryCreateSerializer(WordEntrySerializer):
         return super().validate(attrs)
 
 
-class WordEntryUpdateSerializer(serializers.ModelSerializer):
+class WordEntryUpdateSerializer(StrictModelSerializer):
     """Serializer for updating word entries (only custom_note and entry_type)."""
 
     class Meta:
@@ -104,3 +109,11 @@ class WordEntryUpdateSerializer(serializers.ModelSerializer):
                 'custom_note': 'Cannot add custom note to a note-type entry. Change to bookmark first.'
             })
         return attrs
+
+
+class BulkToggleEntryTypeSerializer(StrictSerializer):
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=False,
+    )
+    entry_type = serializers.ChoiceField(choices=WordEntry.EntryType.choices)

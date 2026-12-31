@@ -186,6 +186,21 @@ class WordEntryViewSetTests(TestCase):
         self.assertEqual(response.json()["entry_type"], "note")
         self.assertEqual(response.json()["custom_note"], "")
 
+    def test_create_rejects_unknown_fields(self):
+        response = self.client.post(
+            reverse("dictionary:word-entry-list"),
+            {
+                "word": "hello",
+                "entry_type": "note",
+                "unexpected": "value",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("unexpected", response.data["errors"])
+        self.assertEqual(WordEntry.objects.count(), 0)
+
     def test_create_bookmark_entry_with_note(self):
         """Test creating a bookmark with custom note."""
         response = self.client.post(

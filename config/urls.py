@@ -19,7 +19,11 @@ from django.contrib import admin
 from django.urls import include, path
 from django.http import JsonResponse
 from rest_framework.routers import DefaultRouter
-from apps.user.serializers import SoftDeleteAwareTokenObtainPairView
+from apps.user.serializers import (
+    SoftDeleteAwareTokenObtainPairView,
+    StrictTokenRefreshSerializer,
+    StrictTokenVerifySerializer,
+)
 from rest_framework_simplejwt.views import (
     TokenRefreshView,
     TokenVerifyView,
@@ -39,11 +43,13 @@ from config import settings
 class AuthRefreshView(TokenRefreshView):
     throttle_scope = "auth_refresh"
     throttle_classes = (ScopedRateThrottle,)
+    serializer_class = StrictTokenRefreshSerializer
 
 
 class AuthVerifyView(TokenVerifyView):
     throttle_scope = "auth_verify"
     throttle_classes = (ScopedRateThrottle,)
+    serializer_class = StrictTokenVerifySerializer
 
 
 # Health check endpoint for Docker
