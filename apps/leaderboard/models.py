@@ -11,6 +11,8 @@ Key Features:
 - Achievement badges for milestones
 """
 
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -18,6 +20,14 @@ from django.db.models import F, Window
 from django.db.models.functions import Rank
 from django.utils import timezone
 from core.models.base import TimeStampedModel
+
+
+def _get_timezone(timezone_name):
+    """Return a valid ZoneInfo, falling back to UTC for invalid stored values."""
+    try:
+        return ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, TypeError):
+        return ZoneInfo("UTC")
 
 
 class UserStreak(TimeStampedModel):
@@ -112,7 +122,10 @@ class UserStreak(TimeStampedModel):
         """Check if streak is currently frozen."""
         if not self.is_frozen:
             return False
-        if self.frozen_until and self.frozen_until < timezone.now().date():
+        local_today = timezone.now().astimezone(
+            _get_timezone(self.user_timezone)
+        ).date()
+        if self.frozen_until and self.frozen_until < local_today:
             self.is_frozen = False
             self.save(update_fields=["is_frozen"])
             return False
@@ -368,12 +381,26 @@ class StreakFreeze(TimeStampedModel):
     @classmethod
     def get_remaining_freezes(cls, user) -> int:
         """Get number of remaining freezes for current month."""
-        today = timezone.now().date()
+        timezone_name = (
+            UserStreak.objects.filter(user=user)
+            .values_list("user_timezone", flat=True)
+            .first()
+            or "UTC"
+        )
+
+        today = timezone.now().astimezone(
+            _get_timezone(timezone_name)
+        ).date()
         month_start = today.replace(day=1)
+        if month_start.month == 12:
+            next_month_start = month_start.replace(year=month_start.year + 1, month=1)
+        else:
+            next_month_start = month_start.replace(month=month_start.month + 1)
         
         used_count = cls.objects.filter(
             user=user,
-            used_for_date__gte=month_start
+            used_for_date__gte=month_start,
+            used_for_date__lt=next_month_start,
         ).count()
         
         return max(0, cls.FREEZE_LIMIT_PER_MONTH - used_count)

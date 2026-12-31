@@ -1,6 +1,8 @@
 """Tests for Leaderboard models."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as datetime_timezone
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.contrib.auth import get_user_model
 from django.utils import timezone
@@ -50,6 +52,16 @@ class UserStreakModelTests(TestCase):
         self.streak.refresh_from_db()
         self.assertFalse(self.streak.is_frozen)
 
+    def test_is_streak_frozen_uses_user_timezone(self):
+        self.streak.is_frozen = True
+        self.streak.user_timezone = "America/Los_Angeles"
+        self.streak.frozen_until = datetime(2027, 1, 1).date()
+        self.streak.save()
+
+        utc_now = datetime(2027, 1, 2, 1, 30, tzinfo=datetime_timezone.utc)
+        with patch("apps.leaderboard.models.timezone.now", return_value=utc_now):
+            self.assertTrue(self.streak.is_streak_frozen)
+
 
 class DailyActivityLogModelTests(TestCase):
     def setUp(self):
@@ -86,6 +98,20 @@ class StreakFreezeModelTests(TestCase):
         yesterday = timezone.now().date() - timedelta(days=1)
         StreakFreeze.objects.create(user=self.user, used_for_date=yesterday)
         self.assertEqual(StreakFreeze.get_remaining_freezes(self.user), 2)
+
+    def test_get_remaining_freezes_uses_user_timezone_month(self):
+        streak = UserStreak.objects.get(user=self.user)
+        streak.user_timezone = "Pacific/Kiritimati"
+        streak.save(update_fields=["user_timezone"])
+
+        StreakFreeze.objects.create(
+            user=self.user,
+            used_for_date=datetime(2027, 1, 31).date(),
+        )
+
+        utc_now = datetime(2027, 1, 31, 12, 30, tzinfo=datetime_timezone.utc)
+        with patch("apps.leaderboard.models.timezone.now", return_value=utc_now):
+            self.assertEqual(StreakFreeze.get_remaining_freezes(self.user), 3)
 
 
 class StreakMilestoneModelTests(TestCase):
