@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
@@ -11,9 +12,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Sentry is disabled when SENTRY_DSN is empty.
 sentry_sdk.init(
     dsn=os.getenv("SENTRY_DSN", ""),
+    data_collection={"user_info": False},
     # To customize collected data (user info, request bodies, AI inputs/outputs),
     # see https://docs.sentry.io/platforms/python/data-management/data-collected/
-    # data_collection={"user_info": False},
 )
 
 
@@ -81,6 +82,42 @@ def env_bool(name, default):
     return value.lower() == "true"
 
 
+def configured_origins(name):
+    origins = [
+        origin.strip()
+        for origin in os.getenv(name, "").split(",")
+        if origin.strip()
+    ]
+    for origin in origins:
+        try:
+            parsed = urlsplit(origin)
+            _ = parsed.port
+        except ValueError as error:
+            raise ImproperlyConfigured(
+                f"{name} must contain valid origin URLs."
+            ) from error
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.username
+            or parsed.password
+            or "*" in origin
+        ):
+            raise ImproperlyConfigured(
+                f"{name} must contain exact origins without paths or wildcards."
+            )
+        if not DEBUG and parsed.scheme != "https":
+            raise ImproperlyConfigured(
+                f"{name} must use HTTPS origins when DEBUG=False."
+            )
+    if not DEBUG and not origins:
+        raise ImproperlyConfigured(f"{name} is required when DEBUG=False.")
+    return origins
+
+
 if not DEBUG:
     SECURE_SSL_REDIRECT = (
         env_bool("SECURE_SSL_REDIRECT", True)
@@ -100,18 +137,11 @@ if not DEBUG:
     )
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_REFERRER_POLICY = "same-origin"
+    SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
     X_FRAME_OPTIONS = os.getenv("X_FRAME_OPTIONS", "DENY")
 
 # Needed for form posts from a differently-hosted frontend.
-CSRF_TRUSTED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
-    if origin.strip()
-]
-if not DEBUG and not CSRF_TRUSTED_ORIGINS:
-    raise ImproperlyConfigured(
-        "CSRF_TRUSTED_ORIGINS is required when DEBUG=False."
-    )
+CSRF_TRUSTED_ORIGINS = configured_origins("CSRF_TRUSTED_ORIGINS")
 
 # Debug toolbar configuration
 INTERNAL_IPS = [
@@ -173,11 +203,7 @@ if DEBUG:
 
 ROOT_URLCONF = "config.urls"
 
-CORS_ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
-    if origin.strip()
-]
+CORS_ALLOWED_ORIGINS = configured_origins("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_ALL_ORIGINS = False
 
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
