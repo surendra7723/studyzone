@@ -28,20 +28,20 @@ Update the values for your local PostgreSQL, Redis, and email settings.
 3. Run database migrations
 
 ```bash
-uv run --env-file .env python manage.py migrate
+make migrate
 ```
 
 4. Create a superuser
 
 ```bash
-uv run --env-file .env python manage.py createsuperuser
+make createsuperuser
 ```
 
 5. Start Redis and the app
 
 ```bash
 redis-server
-uv run --env-file .env python manage.py runserver
+make run
 ```
 
 6. Start Celery workers when needed
@@ -73,15 +73,30 @@ Once the app is running:
 
 ## Useful commands
 
+The Makefile provides shortcuts for Django management commands. Pass optional
+command arguments with `ARGS`:
+
 ```bash
-# tests
-uv run python manage.py test
+make run
+make migrate
+make makemigrations ARGS=accounts
+make shell
+make dbshell
+make test
+make test ARGS="apps.social --keepdb"
+make createsuperuser
+```
 
-# integration tests
+For any other Django management command, use the generic target:
+
+```bash
+make django CMD=check
+```
+
+Integration tests:
+
+```bash
 pytest tests/integration/ -v
-
-# single app tests
-uv run python manage.py test apps.social --keepdb
 ```
 
 This project uses `pyproject.toml` and `uv.lock` as the source of truth for dependencies.
